@@ -16,7 +16,8 @@ Phase: 0 — Audit, security & stabilization only (no rebrand, redesign, new fea
 - Baseline commit: `334fd2bd8063ff748eb540af7e8ef1f95828beac` ("Restore config.py and repositories.ts")
   - Same commit as `main` and `origin/main`.
 - Existing branches (untouched): `main`, `claude/quirky-pasteur-cn2qr7`, `origin/main`, `origin/claude/quirky-pasteur-cn2qr7`
-- Existing tags before audit: none
+- Existing tags before audit: none locally. Remote has tag `stable-post-recovery` → `334fd2b` (seen on `git fetch` 2026-12-12; same commit as `pre-audit`).
+- Remote branches at start (`git ls-remote`): `main` (`334fd2b`), `feature-next-phase` (`f729968`). `claude/quirky-pasteur-cn2qr7` did **not** exist on the remote (the local `origin/claude/…` ref was stale).
 
 ## Done
 - [x] Step 1: verified clean tree; created local tag `pre-audit` → `334fd2b`; created local branch `audit/phase0` from `334fd2b`; created `audit/STATE.md`. No application code touched.
@@ -46,14 +47,19 @@ Step 4 reproduced (runtime evidence, `03_BASELINE.md`):
 - Zero tests exist.
 
 ## Notes / unverified
-- Tag `pre-audit` and branch `audit/phase0` are **local only**; not pushed. (This session's push permission is limited to `claude/quirky-pasteur-cn2qr7`; pushing the tag/branch requires explicit user approval.)
+- **Push (user-approved, after Step 4):** `git push origin audit/phase0:claude/quirky-pasteur-cn2qr7` → created remote branch `claude/quirky-pasteur-cn2qr7` at `90b023d` (new branch, no force). Later audit commits are pushed the same way, fast-forward only, never forced.
+- **Tag push blocked:** `git push origin refs/tags/pre-audit` → `HTTP 403` (session policy). Not retried. **Rollback commit = `334fd2bd8063ff748eb540af7e8ef1f95828beac`** (also remote tag `stable-post-recovery` and `main`). Local tag `pre-audit` still exists in this container only.
 - Uploaded zip `c8ed07f5-codebase-rag-assistant-main.zip` compared with `diff -rq` → identical to `main` (Step 2).
-- Remote branch `origin/feature-next-phase` is 2 commits ahead of `main` (9 files changed). Audit targets `main`; **which branch is deployed is unknown** — needs user confirmation.
-- Docker image builds (backend + frontend) UNVERIFIED: build containers have no egress in this sandbox (`deb.debian.org` unresolvable, npm registry unreachable). Needs normal Docker networking.
+- Remote branch `origin/feature-next-phase` is 2 commits ahead of `main` (9 files changed). Audit targets `main`. User (2026-12-12): **deployed branch is unknown** ("not sure").
+- Docker image builds (backend + frontend) UNVERIFIED: build containers have no egress in this sandbox (`deb.debian.org` unresolvable, npm registry unreachable).
+
+## Pending user actions
+- [ ] **User to run `docker compose up --build` on their own machine** and share the result (exit status + errors). Expected from static analysis/baseline: backend exits at import unless `GOOGLE_API_KEY` is supplied; frontend image may fail if a local `node_modules` exists (misplaced `.dockerignore`). Record outcome in `03_BASELINE.md` rows 21–22.
+- [ ] Confirm which branch/commit is deployed on Railway and Vercel (dashboards show the commit SHA).
 - Not yet exercised (need GitHub egress / mocked Gemini): `/clone-repo`, `/index-repo`, `/search`, `/ask`. Remaining runtime checks queued: symlinks in clones, odd clone URLs (`..`, query strings), Monaco language IDs.
 
 ## How to resume
 1. `cd /home/user/codebase-rag-assistant && git checkout audit/phase0`
-2. Rollback point for everything: `git checkout pre-audit` (or `git diff pre-audit` to see all audit changes).
+2. Rollback point for everything: commit `334fd2b` (`git checkout 334fd2b`, or `pre-audit` / `stable-post-recovery` tag where present). `git diff 334fd2b` shows all audit changes.
 3. Read this file, then continue with the next step the user specifies.
 4. Reusable test env (scratchpad, may be wiped): `/tmp/claude-0/s/137588288337/scratchpad/baseline/` — `venv311/` (backend deps), `src/` (export with node_modules), `logs/`. Recreate with `git archive pre-audit | tar -x -C <dir>`. Docker daemon was started manually (`dockerd`); restart it if `docker info` fails. Disposable Qdrant: `docker run -d --rm --name audit-qdrant -p 127.0.0.1:16333:6333 qdrant/qdrant`.
