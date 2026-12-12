@@ -3,7 +3,8 @@
 Phase: 0 — Audit, security & stabilization only (no rebrand, redesign, new features, stack changes, or large rewrites).
 
 ## Current step
-**Step 4.5 — Branch reconciliation: COMPLETE.** Waiting for instruction to begin Step 5. Proposed audit target: `main` (`334fd2b`); port fixes from `feature-next-phase`/`fd7b1a9` individually with tests (pending user decision).
+**Step 5 — Issue register + static analysis: COMPLETE.** Waiting for instruction to begin Step 6.
+Base ref used: `main` @ `334fd2b` (per 03b recommendation; user referred to it as the "agreed base ref").
 
 ## Baseline (recorded 2026-12-12T23:18Z)
 - Repo: `snorlax-xd/codebase-rag-assistant`, working dir `/home/user/codebase-rag-assistant`
@@ -26,33 +27,16 @@ Phase: 0 — Audit, security & stabilization only (no rebrand, redesign, new fea
 - [x] Step 4: baseline written to `audit/03_BASELINE.md` (27-row pass/fail table). Ran on `git archive pre-audit` copies in scratchpad; dummy Gemini key, no Gemini calls; disposable Qdrant only. Nothing fixed.
 - [x] Push (user-approved): branch → `claude/quirky-pasteur-cn2qr7`; tag push blocked (403), hash recorded.
 - [x] Step 4.5: `audit/03b_BRANCH_DELTA.md` + full diff `audit/03b_feature-next-phase.diff`. Read-only; feature branch exercised on a scratch export with Gemini/Qdrant stubbed. Nothing merged or modified.
+- [x] Step 5: `audit/ISSUES.md` (71 issues, CM-001…CM-072, severity blank), `audit/04_STATIC_ANALYSIS.md`, `audit/05_DEAD_CODE_AND_DEPS.md`. Tools ran on a scratch export; gitleaks on all refs. No app code changed, nothing deleted.
 
 ## Open findings
-None formally classified yet (classification happens in the security/stabilization steps). Unverified observations: `01_INVENTORY.md` §11 and `02_ARCHITECTURE.md` stage tables + §3.
-Key Step 3 facts (code-read unless noted):
-- **No authentication and no per-user isolation** on any route; single shared Qdrant collection + shared clone dir; `repo_name` is client-chosen and optional (omitted → searches all repos).
-- Collection is never auto-created → fresh deploy indexes nothing, silently (all upserts "skipped").
-- Frontend marks repo "synced" when indexing is merely queued; backend has no status.
-- FE/BE derive repo names differently; owner discarded → collisions [reproduced with transcribed logic].
-- Prompt receives chunk text only (no file names) → model can't ground citations; UI drops path/lines; "AI Reasoning" panel is static placeholder text.
-- Python chunking drops module-level code and duplicates methods; non-Python = whole file; re-index duplicates points (uuid4 IDs).
-- Gemini key in URL query; verbose error/response logging; long retry stalls vs 45 s FE timeout.
-
-Step 4 reproduced (runtime evidence, `03_BASELINE.md`):
-- Backend won't import without `GOOGLE_API_KEY`; compose doesn't pass it.
-- `/collection-info` 500 in every state (no collection → unhandled 404; with collection → `AttributeError vectors_count`).
-- `/` health is static (200 with Qdrant down); no real health endpoint; `/docs` public.
-- Qdrant `latest` = 1.20.3 vs client 1.18.0 → client warns incompatible.
-- CORS `*.vercel.app` literal matches nothing (preview deploys get 400).
-- `npm run lint` fails: 2 errors, 2 warnings. `next build` and `tsc` pass.
-- Misplaced `.dockerignore` → 570 MB context incl. host node_modules → Alpine image build fails (SWC glibc).
-- Zero tests exist.
-
-Step 4.5 (`03b_BRANCH_DELTA.md`):
-- `origin/feature-next-phase` (`f729968`): **`/ask` raises `TypeError` on every call** (passes `repo_name=` to unchanged `llm_service.generate_response`) [reproduced, stubs]. Settings page depends on broken `/collection-info`. `/settings` reports limits not in effect [reproduced]. Short-name → `owner__repo` suffix matching is ambiguous across owners [reproduced]. Lint 3 errors / 4 warnings.
-- Valuable on that branch: strict GitHub URL normaliser, path-containment guard (blocks `../etc` etc. [reproduced]), collection auto-create, 404 for missing repo, `/index-status` + UI polling.
-- Reverted commit `fd7b1a9` (in main's history, not at any tip) holds: lazy `@lru_cache` Gemini client factory (503 instead of import crash), config wiring incl. CORS `allow_origin_regex`, capped embedding back-off, Qdrant dim check, `MAX_SCAN_FILES`, repo-relative paths. No revert rationale recorded.
-- No test files on any ref or in history (49 commits, not shallow). No stashes; reflog is clone-local only.
+**Single source of truth: `audit/ISSUES.md`** (71 issues; status confirmed/unconfirmed; severity not yet classified). Highlights:
+- CM-003 no auth/isolation anywhere · CM-002 unauthenticated `/delete-collection` · CM-001 path-traversal candidate (unconfirmed; needs runtime test).
+- **CM-061 Next.js build secrets (preview-mode + RSC encryption keys) in public repo history** (`frontend_1.md`, commit `3da31c0`; gitleaks). Removal from history = user decision.
+- CM-062 `next@16.2.6` 25 advisories (2 critical per npm; applicability unassessed) · CM-064 GitPython 3.1.50, 30 advisories, `clone_from(<user URL>)` · CM-065 Starlette 1.0.0, 5 advisories.
+- CM-037/038 import-time crash without key + compose doesn't pass it · CM-029 `/collection-info` always 500 · CM-025 collection never auto-created · CM-013 fake "synced" · CM-026 ungrounded citations.
+- CM-057 **[FNP]** `/ask` TypeError on feature-next-phase.
+- Dead code: 12 groups certainly dead, 13 need decision (`05_DEAD_CODE_AND_DEPS.md`).
 
 ## Notes / unverified
 - **Push (user-approved, after Step 4):** `git push origin audit/phase0:claude/quirky-pasteur-cn2qr7` → created remote branch `claude/quirky-pasteur-cn2qr7` at `90b023d` (new branch, no force). Later audit commits are pushed the same way, fast-forward only, never forced.
@@ -65,6 +49,7 @@ Step 4.5 (`03b_BRANCH_DELTA.md`):
 - [ ] **User to run `docker compose up --build` on their own machine** and share the result (exit status + errors). Expected from static analysis/baseline: backend exits at import unless `GOOGLE_API_KEY` is supplied; frontend image may fail if a local `node_modules` exists (misplaced `.dockerignore`). Record outcome in `03_BASELINE.md` rows 21–22.
 - [ ] Confirm which branch/commit is deployed on Railway and Vercel (dashboards show the commit SHA; or check whether the backend's public `/openapi.json` lists `/index-status` → indicates `feature-next-phase`). If it is `feature-next-phase`, production chat is returning 500s.
 - [ ] Decide audit target (recommendation in `03b_BRANCH_DELTA.md` §3: `main` + selective ports).
+- Static-analysis limits: semgrep registry packs blocked (`semgrep.dev` 403) → used github.com/semgrep/semgrep-rules @ `8eb1ac1`; advisory reachability not assessed; no taint/inter-file analysis.
 - Not yet exercised (need GitHub egress / mocked Gemini): `/clone-repo`, `/index-repo`, `/search`, `/ask`. Remaining runtime checks queued: symlinks in clones, odd clone URLs (`..`, query strings), Monaco language IDs.
 
 ## How to resume
@@ -72,4 +57,5 @@ Step 4.5 (`03b_BRANCH_DELTA.md`):
 2. Rollback point for everything: commit `334fd2b` (`git checkout 334fd2b`, or `pre-audit` / `stable-post-recovery` tag where present). `git diff 334fd2b` shows all audit changes.
 3. Read this file, then continue with the next step the user specifies.
 4. Feature-branch scratch export: `/tmp/claude-0/s/137588288337/scratchpad/feat/` (probe script `scratchpad/scripts/feat_probe.py`).
-5. Reusable test env (scratchpad, may be wiped): `/tmp/claude-0/s/137588288337/scratchpad/baseline/` — `venv311/` (backend deps), `src/` (export with node_modules), `logs/`. Recreate with `git archive pre-audit | tar -x -C <dir>`. Docker daemon was started manually (`dockerd`); restart it if `docker info` fails. Disposable Qdrant: `docker run -d --rm --name audit-qdrant -p 127.0.0.1:16333:6333 qdrant/qdrant`.
+5. Static-analysis tools (scratchpad): `/tmp/claude-0/s/137588288337/scratchpad/sa/` — `tools/` venv (ruff, mypy, bandit, semgrep, vulture, pip-audit), `bin/gitleaks` 8.30.1, `rules/` semgrep-rules clone, `logs/` raw outputs.
+6. Reusable test env (scratchpad, may be wiped): `/tmp/claude-0/s/137588288337/scratchpad/baseline/` — `venv311/` (backend deps), `src/` (export with node_modules), `logs/`. Recreate with `git archive pre-audit | tar -x -C <dir>`. Docker daemon was started manually (`dockerd`); restart it if `docker info` fails. Disposable Qdrant: `docker run -d --rm --name audit-qdrant -p 127.0.0.1:16333:6333 qdrant/qdrant`.
