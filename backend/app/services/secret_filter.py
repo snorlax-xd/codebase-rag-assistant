@@ -72,7 +72,7 @@ def redact_secrets(text: str) -> tuple[str, int]:
     """Text with secret-looking values replaced by REDACTED, and how many were replaced."""
     count = 0
     for pattern, group in _PATTERNS:
-        def _sub(m: re.Match[str]) -> str:
+        def _sub(m: re.Match[str], group: int | str = group) -> str:  # bind this pattern's group
             nonlocal count
             count += 1
             if group == 0:

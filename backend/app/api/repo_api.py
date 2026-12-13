@@ -21,6 +21,7 @@ from app.services.imports import extract_imports
 from app.services.secret_filter import IGNORED_DIRECTORIES, redact_secrets, sensitive_reason
 from app.services import index_status
 from app.services.gemini_errors import GeminiError, GeminiTimeout
+from app.services import qdrant_service
 from app.services.qdrant_service import search_similar_chunks
 from app.services.embedding_service import generate_embedding
 from app.services.llm_service import generate_response
@@ -131,8 +132,8 @@ def repo_file(
 
 @router.post("/index-repo")
 async def index_repo(
+    background_tasks: BackgroundTasks,
     repo_name: str = Query(..., min_length=1, max_length=200),
-    background_tasks: BackgroundTasks = None
 ):
     repo_path = str(_existing_repo(repo_name))
     if not index_status.try_start(repo_name):
@@ -287,22 +288,20 @@ def delete_collection(x_admin_token: str | None = Header(default=None)):
     expected = os.getenv("ADMIN_TOKEN") or ""
     if not expected or not x_admin_token or not hmac.compare_digest(x_admin_token.encode(), expected.encode()):
         raise HTTPException(status_code=403, detail="Admin token required.")
-    from app.services.qdrant_service import client, COLLECTION_NAME
-    client.delete_collection(COLLECTION_NAME)
-    return {"status": "deleted", "collection": COLLECTION_NAME}
+    qdrant_service.client.delete_collection(qdrant_service.COLLECTION_NAME)
+    return {"status": "deleted", "collection": qdrant_service.COLLECTION_NAME}
 
 
 @router.get("/health")
 def health():
     """Readiness without side effects (CM-045): Qdrant reachable, collection present, key
     configured, models in effect. Never calls Gemini (no cost, no rate limit)."""
-    from app.services.qdrant_service import client, COLLECTION_NAME
     settings = get_settings()
     problems = []
     try:
-        collection_exists = bool(client.collection_exists(COLLECTION_NAME))
+        collection_exists = bool(qdrant_service.client.collection_exists(qdrant_service.COLLECTION_NAME))
         reachable = True
-    except Exception:
+    except Exception:  # noqa: BLE001 - any failure here means "Qdrant not reachable"
         reachable, collection_exists = False, False
         problems.append("Qdrant is not reachable: start it (audit\\local\\start-all.ps1).")
     key_configured = bool(settings.google_api_key)
@@ -322,13 +321,12 @@ def health():
 
 @router.get("/collection-info")
 def collection_info():
-    from app.services.qdrant_service import client, COLLECTION_NAME
     try:
-        if not client.collection_exists(COLLECTION_NAME):
+        if not qdrant_service.client.collection_exists(qdrant_service.COLLECTION_NAME):
             return {"exists": False, "points_count": 0, "indexed_vectors_count": 0, "status": None}
-        info = client.get_collection(COLLECTION_NAME)
-    except Exception:
-        raise HTTPException(status_code=503, detail="Vector store unavailable")
+        info = qdrant_service.client.get_collection(qdrant_service.COLLECTION_NAME)
+    except Exception:  # noqa: BLE001 - any Qdrant failure is reported as unavailable
+        raise HTTPException(status_code=503, detail="Vector store unavailable") from None
     # qdrant-client >= 1.13 dropped CollectionInfo.vectors_count; points_count is the stored chunk count.
     return {
         "exists": True,

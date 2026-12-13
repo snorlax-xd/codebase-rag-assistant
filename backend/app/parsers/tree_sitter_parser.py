@@ -13,7 +13,7 @@ def parse_python_code(source_code: str):
 
     root_node = tree.root_node
 
-    parsed_data = {
+    parsed_data: dict[str, list[dict]] = {
         "functions": [],
         "classes": []
     }
