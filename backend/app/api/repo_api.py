@@ -18,8 +18,7 @@ from app.services.file_service import SUPPORTED_EXTENSIONS, RepoTooLarge, scan_r
 from app.services.imports import extract_imports
 from app.services.secret_filter import IGNORED_DIRECTORIES, redact_secrets, sensitive_reason
 from app.services import index_status
-from app.services.embedding_service import EmbeddingAuthError
-from app.services.gemini_errors import GeminiNotConfigured
+from app.services.gemini_errors import GeminiError
 from app.services.qdrant_service import search_similar_chunks
 from app.services.embedding_service import generate_embedding
 from app.services.llm_service import generate_response
@@ -31,7 +30,6 @@ from app.repo_paths import InvalidRepoId, InvalidRepoPath, RepoNotFound, repo_di
 router = APIRouter()
 logger = logging.getLogger("app.index")
 
-KEY_REJECTED = "Gemini API key rejected. Check GOOGLE_API_KEY and restart the backend."
 NOT_CLONED = "Repository is not cloned on the backend. Add or re-index it first."
 INVALID_ID = "Invalid repository id."
 
@@ -156,13 +154,10 @@ def _run_index(repo_name: str, repo_path: str):
             repo_path,
             on_progress=lambda **counts: index_status.update(repo_name, **counts),
         )
-    except GeminiNotConfigured as error:
-        logger.warning("Indexing %s stopped: GOOGLE_API_KEY is not set", repo_name)
+    except GeminiError as error:
+        # Missing/rejected key, quota or outage: the message says what to do (CM-039).
+        logger.warning("Indexing %s stopped: %s", repo_name, type(error).__name__)
         index_status.update(repo_name, state="failed", error=str(error))
-        return
-    except EmbeddingAuthError:
-        logger.warning("Indexing %s stopped: Gemini rejected the API key", repo_name)
-        index_status.update(repo_name, state="failed", error=KEY_REJECTED)
         return
     except RepoTooLarge as error:
         index_status.update(repo_name, state="failed", error=str(error))
@@ -208,10 +203,8 @@ def search_code(
     repo_name = _retrieval_scope(repo_name, all_repos)
     try:
         results = search_repository(query, repo_name=repo_name)
-    except GeminiNotConfigured as error:
-        raise HTTPException(status_code=503, detail=str(error)) from None
-    except EmbeddingAuthError:
-        raise HTTPException(status_code=502, detail=KEY_REJECTED) from None
+    except GeminiError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from None
     return {
         "query": query,
         "repo_name": repo_name,
@@ -266,10 +259,8 @@ async def ask_question(
     loop = asyncio.get_event_loop()
     try:
         result = await loop.run_in_executor(executor, _ask_sync, query, repo_name)
-    except GeminiNotConfigured as error:
-        raise HTTPException(status_code=503, detail=str(error)) from None
-    except EmbeddingAuthError:
-        raise HTTPException(status_code=502, detail=KEY_REJECTED) from None
+    except GeminiError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from None
     return result
 
 

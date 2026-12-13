@@ -24,7 +24,7 @@ def test_embedding_key_travels_in_a_header_not_the_url(monkeypatch):
 
     def fake_post(url, json=None, headers=None, timeout=None):
         seen.update(url=url, headers=headers)
-        return SimpleNamespace(status_code=200, json=lambda: {"embedding": {"values": [0.1]}}, text="")
+        return SimpleNamespace(status_code=200, json=lambda: {"embeddings": [{"values": [0.1]}]}, text="", headers={})
 
     monkeypatch.setattr(embedding_service.requests, "post", fake_post)
     monkeypatch.setattr(embedding_service.time, "sleep", lambda _s: None)
@@ -75,7 +75,7 @@ def test_indexing_logs_paths_not_chunk_content(ws, monkeypatch, caplog):
     def failing_embed(text):
         raise Exception(f"upstream said no for key={KEY}: {text}")
 
-    monkeypatch.setattr(repo_service, "generate_embedding", failing_embed)
+    monkeypatch.setattr(repo_service, "embed_texts", lambda texts, task_type: [failing_embed(t) for t in texts])
     with caplog.at_level(logging.DEBUG):
         repo_service.index_repository("repositories/legit")
     messages = [r.getMessage() for r in caplog.records]

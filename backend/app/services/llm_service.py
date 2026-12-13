@@ -1,12 +1,25 @@
 import logging
+import random
 import secrets
 import time
 
+import httpx
+
 from google import genai
+from google.genai import errors as genai_errors
 from google.genai import types
 
 from app.config import get_settings
-from app.services.gemini_errors import GeminiNotConfigured
+from app.services.embedding_service import EmbeddingAuthError
+from app.services.gemini_errors import (
+    RETRYABLE,
+    GeminiBadRequest,
+    GeminiError,
+    GeminiNotConfigured,
+    GeminiRateLimited,
+    GeminiTimeout,
+    GeminiUnavailable,
+)
 
 
 # ======================================================
@@ -26,11 +39,11 @@ def get_client():
         key = get_settings().google_api_key
         if not key:
             raise GeminiNotConfigured()
-        client = genai.Client(api_key=key)
+        timeout_ms = int(get_settings().generation_timeout_seconds * 1000)
+        client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=timeout_ms))
     return client
 
 MAX_CONTEXT_CHARS = 12000
-MAX_RETRIES = 3
 
 
 # ======================================================
@@ -93,65 +106,62 @@ def build_prompt(query: str, context_chunks: list) -> str:
 # MAIN GENERATION
 # ======================================================
 
+def _classify(error: Exception) -> GeminiError:
+    """Map google-genai / httpx errors to typed GeminiErrors (CM-039)."""
+    if isinstance(error, GeminiError):
+        return error
+    if isinstance(error, genai_errors.APIError):
+        code = getattr(error, "code", 0) or 0
+        text = str(error)
+        if code in (401, 403) or "API_KEY_INVALID" in text or "API key not valid" in text:
+            return EmbeddingAuthError()
+        if code == 429:
+            return GeminiRateLimited()
+        if code >= 500:
+            return GeminiUnavailable()
+        return GeminiBadRequest(f"Gemini rejected the question (HTTP {code}).")
+    if isinstance(error, httpx.TimeoutException):
+        return GeminiTimeout()
+    if isinstance(error, httpx.HTTPError):
+        return GeminiUnavailable()
+    return GeminiBadRequest("Gemini returned an unusable answer.")
+
+
 def generate_response(
     query: str,
     context_chunks: list
 ) -> str:
-
-    prompt = build_prompt(
-        query,
-        context_chunks
-    )
+    """Answer with Gemini. Retries only 429/5xx/network/timeouts (capped, jittered backoff,
+    at most GENERATION_MAX_RETRIES calls); other failures raise a typed GeminiError."""
+    prompt = build_prompt(query, context_chunks)
     gemini = get_client()  # raises GeminiNotConfigured before any retry
-    model = get_settings().generation_model
+    settings = get_settings()
+    attempts = max(1, settings.generation_max_retries)
 
-    last_error = None
-
-    for attempt in range(MAX_RETRIES):
-
+    for attempt in range(1, attempts + 1):
         try:
-
             response = gemini.models.generate_content(
-                model=model,
+                model=settings.generation_model,
                 contents=prompt,
                 config=types.GenerateContentConfig(
                     system_instruction=SYSTEM_INSTRUCTION,
                     temperature=0.2,
                     top_p=0.8,
                     top_k=40,
-                    max_output_tokens=1024,
-                )
+                    max_output_tokens=settings.generation_max_output_tokens,
+                ),
             )
-
-            if not response:
-                raise Exception(
-                    "Empty Gemini response"
-                )
-
-            if not response.text:
-                raise Exception("Gemini returned empty text")
-
+            if not response or not response.text:
+                raise GeminiBadRequest("Gemini returned an empty answer.")
             answer = response.text.strip()
             logger.info("Gemini answer generated (%d chars)", len(answer))
-
             return answer
-
-        except Exception as error:
-
-            last_error = error
-
-            logger.warning("Gemini generation attempt %d failed: %s", attempt + 1, type(error).__name__)
-
-            if attempt < MAX_RETRIES - 1:
-
-                wait_time = (attempt + 1) * 3
-
-                logger.info("Retrying generation in %ss", wait_time)
-
-                time.sleep(wait_time)
-
-                continue
-
-    raise Exception(
-        f"Gemini generation failed: {last_error}"
-    )
+        except Exception as raw:  # noqa: BLE001 - classified below, never swallowed
+            error = _classify(raw)
+            logger.warning("Gemini generation attempt %d/%d failed: %s", attempt, attempts, type(error).__name__)
+            if not isinstance(error, RETRYABLE) or attempt == attempts:
+                raise error from raw
+            delay = min(settings.embedding_backoff_cap_seconds,
+                        settings.embedding_backoff_base_seconds * (2 ** (attempt - 1))) * random.uniform(0.5, 1.0)
+            time.sleep(delay)
+    raise GeminiUnavailable()  # unreachable: the loop returns or raises

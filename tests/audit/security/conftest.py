@@ -148,17 +148,24 @@ def ws(tmp_path, monkeypatch):
 @pytest.fixture
 def captured(monkeypatch):
     """Mock embedding + Qdrant store used by index_repository; capture payloads."""
-    calls = SimpleNamespace(embedded=[], stored=[])
+    calls = SimpleNamespace(embedded=[], stored=[], batches=[], task_types=set())
 
     def fake_embed(text):
         calls.embedded.append(text)
         return [0.0] * 8
+
+    def fake_embed_texts(texts, task_type):
+        """Batched embeddings used by index_repository (Section C1)."""
+        calls.batches.append(list(texts))
+        calls.task_types.add(task_type)
+        return [fake_embed(t) for t in texts]
 
     def fake_store(payload, embedding):
         calls.stored.append(payload)
         return {"status": "stored"}
 
     monkeypatch.setattr(repo_service, "generate_embedding", fake_embed)
+    monkeypatch.setattr(repo_service, "embed_texts", fake_embed_texts)
     monkeypatch.setattr(repo_service, "store_embedding", fake_store)
     return calls
 

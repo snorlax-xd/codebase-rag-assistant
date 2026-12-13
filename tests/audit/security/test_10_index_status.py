@@ -75,7 +75,7 @@ def test_all_chunks_failing_reports_failed(ws, multi, client, captured, monkeypa
     def flaky(_text):
         raise Exception("Gemini API Error 500: upstream exploded")
 
-    monkeypatch.setattr(repo_service, "generate_embedding", flaky)
+    monkeypatch.setattr(repo_service, "embed_texts", lambda texts, task_type: [flaky(t) for t in texts])
     client.post("/index-repo", params={"repo_name": "multi"})
     s = status(client, "multi")
     evidence("cm013-failed", status=s)
@@ -109,7 +109,7 @@ def test_rejected_key_stops_indexing_at_first_chunk(ws, multi, client, captured,
         calls.append(text)
         raise EmbeddingAuthError("Gemini API key rejected (HTTP 400)")
 
-    monkeypatch.setattr(repo_service, "generate_embedding", rejected)
+    monkeypatch.setattr(repo_service, "embed_texts", lambda texts, task_type: [rejected(t) for t in texts])
     client.post("/index-repo", params={"repo_name": "multi"})
     s = status(client, "multi")
     evidence("cm085-index", status=s, embed_calls=len(calls))
@@ -122,7 +122,7 @@ def test_status_error_never_contains_the_key(ws, multi, client, captured, monkey
     def leaky(_text):
         raise Exception("Network error: https://generativelanguage.googleapis.com/x?key=SECRET-KEY-123&alt=json")
 
-    monkeypatch.setattr(repo_service, "generate_embedding", leaky)
+    monkeypatch.setattr(repo_service, "embed_texts", lambda texts, task_type: [leaky(t) for t in texts])
     client.post("/index-repo", params={"repo_name": "multi"})
     s = status(client, "multi")
     assert "SECRET-KEY-123" not in str(s)

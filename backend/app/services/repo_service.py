@@ -14,8 +14,8 @@ from app.errors import new_error_id
 from app.repo_paths import InvalidRepoId, InvalidRepoUrl, parse_github_url, repo_dir, repositories_root
 from app.services.file_service import RepoTooLarge, scan_repo
 from app.services.secret_filter import contains_redaction
-from app.services.embedding_service import EmbeddingAuthError, generate_embedding
-from app.services.gemini_errors import GeminiNotConfigured
+from app.services.embedding_service import DOCUMENT, embed_texts, generate_embedding
+from app.services.gemini_errors import GeminiBadRequest, GeminiError
 from app.services.qdrant_service import (
     create_collection,
     store_embedding,
@@ -161,12 +161,19 @@ def split_text(text, max_chars=2000):
     return chunks if chunks else [text]
 
 
+def _paths(batch: list[tuple[str, dict]]) -> str:
+    """Files a batch came from, for log lines (paths only, never content)."""
+    paths = sorted({payload["path"] for _, payload in batch})
+    return ", ".join(paths[:3]) + (f" and {len(paths) - 3} more" if len(paths) > 3 else "")
+
+
 def index_repository(repo_path: str, on_progress=None):
-    """Embed and store every chunk of a cloned repo.
+    """Embed and store every chunk of a cloned repo, in batches (CM-034).
 
     on_progress(**counts) is called after the scan and after each file with
     total_files, processed_files, indexed_chunks, skipped_chunks (CM-013).
-    A rejected Gemini key raises EmbeddingAuthError at the first chunk (CM-085).
+    A missing or rejected key, rate limiting or an outage stops the run with a typed
+    GeminiError (CM-037, CM-039, CM-085); a batch Gemini refuses is skipped.
     """
 
     repo_name = os.path.basename(os.path.normpath(repo_path))
@@ -177,93 +184,84 @@ def index_repository(repo_path: str, on_progress=None):
     skipped_files: dict[str, int] = {}
     for item in scan.skipped:
         skipped_files[item["reason"]] = skipped_files.get(item["reason"], 0) + 1
-    secret_chunks = 0
+    batch_size = max(1, get_settings().embedding_batch_size)
 
-    indexed_count = 0
-    skipped_count = 0
+    counts = {"indexed": 0, "skipped": 0, "secret": 0}
     last_error = None
     total_files = len(scanned_files)
+    pending: list[tuple[str, dict]] = []  # (text, payload) waiting for an embedding batch
 
     def report(processed_files):
         if on_progress:
             on_progress(
                 total_files=total_files,
                 processed_files=processed_files,
-                indexed_chunks=indexed_count,
-                skipped_chunks=skipped_count,
-                secret_chunks=secret_chunks,
+                indexed_chunks=counts["indexed"],
+                skipped_chunks=counts["skipped"],
+                secret_chunks=counts["secret"],
                 skipped_files=skipped_files,
             )
+
+    def flush():
+        nonlocal last_error
+        if not pending:
+            return
+        batch = pending[:]
+        pending.clear()
+        try:
+            vectors = embed_texts([text for text, _ in batch], DOCUMENT)
+            for (_, payload), vector in zip(batch, vectors):
+                store_embedding(payload, vector)
+                counts["indexed"] += 1
+            logger.debug("Indexed %d chunks (total %d)", len(batch), counts["indexed"])
+        except GeminiBadRequest as error:
+            # Gemini refused this batch only: skip it and keep going.
+            last_error = str(error)[:200]
+            counts["skipped"] += len(batch)
+            logger.warning("Skipping %d chunks from %s: %s", len(batch), _paths(batch), type(error).__name__)
+        except GeminiError:
+            # Missing/rejected key, quota or outage: no later batch can do better.
+            raise
+        except Exception as error:  # noqa: BLE001 - e.g. Qdrant upsert failure; counted, logged
+            last_error = f"{type(error).__name__}: {str(error)[:200]}"
+            counts["skipped"] += len(batch)
+            logger.warning("Skipping %d chunks from %s: %s", len(batch), _paths(batch), type(error).__name__)
 
     report(0)
 
     for file_index, file_data in enumerate(scanned_files, start=1):
-
         parsed_data = file_data.get("parsed", {})
-
-        functions = parsed_data.get("functions", [])
-        classes = parsed_data.get("classes", [])
-
-        chunks = functions + classes
-
-        for chunk in chunks:
-
+        for chunk in parsed_data.get("functions", []) + parsed_data.get("classes", []):
             content = chunk.get("content", "")
-
             if not content.strip():
                 continue
-
-            text_chunks = split_text(content)
-
-            for text_chunk in text_chunks:
-
+            for text_chunk in split_text(content):
                 if contains_redaction(text_chunk):
                     # The chunk contained a secret-looking value: never embedded (CM-030).
-                    secret_chunks += 1
+                    counts["secret"] += 1
                     continue
-
-                try:
-
-                    embedding = generate_embedding(text_chunk)
-
-                    payload_data = {
-                        "file_name": file_data["file_name"],
-                        "language": file_data["language"],
-                        "repo_name": repo_name,
-                        "path": file_data["path"],
-                        "content": text_chunk,
-                        "parsed": chunk
-                    }
-
-                    store_embedding(payload_data, embedding)
-
-                    indexed_count += 1
-
-                    logger.debug("Indexed chunk %d from %s", indexed_count, file_data["path"])
-
-                except (EmbeddingAuthError, GeminiNotConfigured):
-                    # No chunk can succeed without a valid key: stop the run (CM-037, CM-085).
-                    raise
-
-                except Exception as e:
-
-                    last_error = f"{type(e).__name__}: {str(e)[:200]}"
-
-                    logger.warning("Skipping chunk from %s: %s", file_data["path"], type(e).__name__)
-
-                    skipped_count += 1
-                    continue
-
+                pending.append((text_chunk, {
+                    "file_name": file_data["file_name"],
+                    "language": file_data["language"],
+                    "repo_name": repo_name,
+                    "path": file_data["path"],
+                    "content": text_chunk,
+                    "parsed": chunk,
+                }))
+                if len(pending) >= batch_size:
+                    flush()
         report(file_index)
+    flush()
+    report(total_files)
 
     return {
         "status": "indexed",
         "total_files": total_files,
-        "indexed_chunks": indexed_count,
-        "skipped_chunks": skipped_count,
-        "secret_chunks": secret_chunks,
+        "indexed_chunks": counts["indexed"],
+        "skipped_chunks": counts["skipped"],
+        "secret_chunks": counts["secret"],
         "skipped_files": skipped_files,
-        "last_error": last_error
+        "last_error": last_error,
     }
 
 

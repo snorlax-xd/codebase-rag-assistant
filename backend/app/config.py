@@ -70,6 +70,12 @@ class Settings:
         self.embedding_retry_attempts = _int_env("EMBEDDING_RETRY_ATTEMPTS", 5)
         self.embedding_rate_limit_seconds = _float_env("EMBEDDING_RATE_LIMIT_SECONDS", 0)
         self.max_embedding_chars = _int_env("MAX_EMBEDDING_CHARS", 8000)
+        # Retry policy and batching (CM-034, CM-039).
+        self.embedding_batch_size = _int_env("EMBEDDING_BATCH_SIZE", 50)
+        self.embedding_deadline_seconds = _float_env("EMBEDDING_DEADLINE_SECONDS", 90)
+        self.embedding_backoff_base_seconds = _float_env("EMBEDDING_BACKOFF_BASE_SECONDS", 1.0)
+        self.embedding_backoff_cap_seconds = _float_env("EMBEDDING_BACKOFF_CAP_SECONDS", 20.0)
+        self.generation_timeout_seconds = _float_env("GENERATION_TIMEOUT_SECONDS", 30)
 
         self.max_context_chars = _int_env("MAX_CONTEXT_CHARS", 12000)
         self.generation_max_retries = _int_env("GENERATION_MAX_RETRIES", 3)
