@@ -26,7 +26,7 @@ Recorded 2026-12-13 from the user.
 6. **Section D decisions** (user: "Accept all", 2026-12-13): see the next item.
 
 ## Fix-work rules and test baseline (recorded 2026-12-13)
-All fix work follows `audit/FIX_RULES.md`. **Section A DONE (2026-12-13) on `fix/section-a-security` (not pushed); see `audit/08_SECURITY_FIXES.md`. Resume point: Section B (dependencies) — rebuild `fix/section-b-deps` on the Section A tip (decision B3), then step 2. CM-061 accepted 2026-12-13 (user confirmed the Vercel and Railway projects are deleted).** Test baseline now: backend 313 passed / 2 xfailed; frontend 35 pass; tsc clean; lint 0 errors / 2 warnings; build OK.
+All fix work follows `audit/FIX_RULES.md`. **Section A DONE (2026-12-13) on `fix/section-a-security`; Section B DONE (2026-12-14) on `fix/section-b-deps` (rebuilt on the A tip; not pushed): pip-audit 52/60 → 0, npm audit 21 → 0, see `audit/09_DEPS.md`. Resume point: Section C — rebuild `fix/section-c-correctness` on the B tip, then batch C1. Test baseline: backend 341 passed; frontend 35; tsc clean; lint 0 errors / 2 warnings; build OK.** Test baseline now: backend 313 passed / 2 xfailed; frontend 35 pass; tsc clean; lint 0 errors / 2 warnings; build OK.
 
 Test baseline on `fix/broken-behaviour` @ `1d4d9e9` (clean tree; `fix/localhost-only` is an ancestor):
 

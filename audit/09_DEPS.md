@@ -94,6 +94,33 @@ App facts: `next.config.ts` is empty (no rewrites, images, i18n); no `next/image
 - **B2 dompurify / Monaco**: no Monaco release ships dompurify ≥ 3.5.0; Monaco 0.55 → 0.58 is a 0.x minor (semver-major); the runtime editor comes from a CDN (new **CM-100**).
 - **orjson**: no fix published; resolved by removing the langchain family (2a). No decision needed.
 
-## 5. After-state
+## 5. After-state (2026-12-14)
 
-(Filled in step 4.)
+Raw outputs: `audit/deps/after/` (`audit\local\audit-deps.ps1 -OutDir audit\deps\after`).
+
+| Scope | Before | After |
+|---|---|---|
+| pip-audit `backend/requirements.txt` | 52 advisories in 13 packages | **0** |
+| pip-audit installed venv (incl. pip, setuptools) | 60 advisories in 15 packages | **0** |
+| npm audit | 21 packages (2 critical, 9 high, 9 moderate, 1 low) | **0** |
+| pip check | clean | clean |
+
+### What changed (one group at a time; after each: full backend suite + `audit/local/smoke.ps1`, or npm test + tsc + lint + build + 7-page browser check)
+| Commit | Change |
+|---|---|
+| `30ef5e3` | Removed langchain family (+ jsonpatch, jsonpointer, orjson, ormsgpack, requests-toolbelt, tenacity, uuid_utils, xxhash, zstandard), networkx, python-dotenv, **GitPython + gitdb + smmap** (user decision: the app clones with a git subprocess since A1), grpcio-status (+ googleapis-common-protos, decision B1), distro, jiter, sniffio, tqdm, duplicate httpx. pipdeptree: nothing outside the set required them. Kept colorama (click, pytest) and numpy (qdrant-client). PyYAML moved to requirements-dev.txt (test_08). |
+| `c50b79b` | starlette 1.0.0 → 1.3.1 (FastAPI 0.136.1 requires `starlette>=0.46.0`, no bump needed). |
+| `0bd0832` | urllib3 2.8.0, anyio 4.14.2, h2 4.4.1, hpack 4.2.0, certifi 2026.10.18, protobuf 4.25.9 → 6.33.5 (B1). |
+| `ced4257` | Direct dependencies pinned exactly in requirements.txt; `requirements.lock` from `uv pip compile --generate-hashes` (770 hashes; also records google-auth, cryptography, cffi, pyasn1, websockets, pywin32 that were installed but never listed); qdrant-client 1.18.0 → 1.20.1 for the Qdrant 1.20.3 server (start-all.ps1 refuses a non-1.20.x server; the "incompatible" warning is gone); venv pip 26.2, setuptools 84.1.0; docs install from the lock; `test_18_dependencies.py` guards all of this. |
+| `c928d3c` | Four unused @radix-ui packages removed. |
+| `818bbff` | next / eslint-config-next 16.2.6 → 16.5.1 (release notes 16.4/16.5 checked; nothing affecting dev flags, fonts or tsconfig). |
+| `f17f39a` | `npm audit fix` without `--force` (lockfile only). |
+| `4a60597` | monaco-editor 0.58.0 bundled locally via `loader.config({ monaco })` (no CDN, CM-100); `overrides: { dompurify: 3.5.1 }`. Browser: editor renders and highlights, 0 requests to cdn.jsdelivr.net. |
+
+`npm ci` from clean `node_modules` (git-archive copy in a temp folder): installs, 35 tests pass, build OK, 0 vulnerabilities.
+
+### Remaining advisories
+None reported by pip-audit or npm audit. Notes:
+- One built chunk still contains the string `cdn.jsdelivr.net`: it is `@monaco-editor/loader`'s default config, replaced at runtime by `loader.config({ monaco })`; verified no request is made.
+- New: starlette 1.3 deprecates httpx in `TestClient` (test-only warning) — CM-101.
+- Not verified: Docker image builds (deferred to the deployment phase); the compose file now names `qdrant/qdrant:v1.20.3` but was not run.
