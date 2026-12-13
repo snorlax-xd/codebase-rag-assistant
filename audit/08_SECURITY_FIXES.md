@@ -111,7 +111,7 @@ Row status at the end of Section A:
 | Final status | Rows |
 |---|---|
 | fixed | CM-001, CM-002, CM-004, CM-005, CM-006, CM-007, CM-008, CM-009, CM-010, CM-030, CM-032, CM-041, CM-044, CM-052 (compose part deferred to deployment, Section D D1), CM-053, CM-073, CM-074, CM-078, CM-081 |
-| partially fixed | CM-014 (prompt structure done; model behaviour untested without a real key), CM-020 (files removed; user name stays in old public commits — no history rewrite, decision D6), CM-026 (backend done; UI part is Section C3), CM-061 (files removed; build keys stay in history; **to be marked accepted once the user confirms the Vercel and Railway projects are deleted**) |
+| partially fixed | CM-014 (prompt structure done; model behaviour untested without a real key), CM-020 (files removed; user name stays in old public commits — no history rewrite, decision D6), CM-026 (backend done; UI part is Section C3), CM-061 → **accepted 2026-12-13** (user confirmed the Vercel and Railway projects are deleted; build keys stay in old commits but no deployment uses them) |
 | accepted | CM-003 (2026-12-13, decision D1) |
 
 Found while fixing (recorded, not new rows): the first logging change broke uvicorn's log lines (fixed in `e6399bd`); the Python import extractor swallowed the next line after `from … import` (fixed before commit, covered by `test_12`); BOM-prefixed files hid their first import (files are now read as `utf-8-sig`).

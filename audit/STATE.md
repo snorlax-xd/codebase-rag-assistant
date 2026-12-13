@@ -25,7 +25,7 @@ Recorded 2026-12-13 from the user.
 6. **Section D decisions** (user: "Accept all", 2026-12-13): see the next item.
 
 ## Fix-work rules and test baseline (recorded 2026-12-13)
-All fix work follows `audit/FIX_RULES.md`. **Section A DONE (2026-12-13) on `fix/section-a-security` (not pushed); see `audit/08_SECURITY_FIXES.md`. Resume point: Section B (dependencies) — rebuild `fix/section-b-deps` on the Section A tip (decision B3), then step 2. Waiting on the user: confirmation that the Vercel and Railway projects are deleted (CM-061).** Test baseline now: backend 313 passed / 2 xfailed; frontend 35 pass; tsc clean; lint 0 errors / 2 warnings; build OK.
+All fix work follows `audit/FIX_RULES.md`. **Section A DONE (2026-12-13) on `fix/section-a-security` (not pushed); see `audit/08_SECURITY_FIXES.md`. Resume point: Section B (dependencies) — rebuild `fix/section-b-deps` on the Section A tip (decision B3), then step 2. CM-061 accepted 2026-12-13 (user confirmed the Vercel and Railway projects are deleted).** Test baseline now: backend 313 passed / 2 xfailed; frontend 35 pass; tsc clean; lint 0 errors / 2 warnings; build OK.
 
 Test baseline on `fix/broken-behaviour` @ `1d4d9e9` (clean tree; `fix/localhost-only` is an ancestor):
 
@@ -86,7 +86,7 @@ Test baseline on `fix/broken-behaviour` @ `1d4d9e9` (clean tree; `fix/localhost-
 
 ## Pending user actions
 Reminders for the user (outside the repo; Claude does not do these):
-- [ ] **Undeploy** the app on **Vercel** and **Railway** (Decision 1: not deployed).
+- [x] **Undeploy** the app on **Vercel** and **Railway** (Decision 1: not deployed) — user confirmed both deleted, 2026-12-13.
 - [ ] **Revoke Vercel's and Railway's GitHub app access** to the repository (GitHub → Settings → Applications / Integrations).
 - [ ] **Replace the Gemini API key** (create a new one, revoke the old one); use it only via `$env:CM_REAL_KEY` as described in `03c_LOCAL_BASELINE.md` §5.
 
