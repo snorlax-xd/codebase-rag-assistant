@@ -204,7 +204,14 @@ def _ask_sync(query: str, repo_name: str | None = None):
     for result in search_results:
         payload = result.payload
         content = payload.get("content", "")
-        context_chunks.append(content)
+        parsed = payload.get("parsed") or {}
+        # Path and line range go into the prompt so answers can cite them (CM-026).
+        context_chunks.append({
+            "path": str(payload.get("path") or "unknown").replace("\\", "/"),
+            "start_line": parsed.get("start_line", 0),
+            "end_line": parsed.get("end_line", 0),
+            "content": content,
+        })
         formatted_results.append({
             "score": result.score,
             "file_name": payload.get("file_name"),
