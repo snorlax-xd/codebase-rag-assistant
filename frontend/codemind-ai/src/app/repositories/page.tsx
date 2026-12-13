@@ -125,7 +125,17 @@ function isValidGitUrl(url: string): boolean {
 
 export default function RepositoriesPage() {
   const router = useRouter();
-  const [repos, setRepos] = useState<Repo[]>(loadRepos);
+  // Loaded after mount: reading localStorage during render made the server HTML
+  // differ from the client's and React threw a hydration error (CM-094).
+  const [repos, setRepos] = useState<Repo[]>([]);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      setRepos(loadRepos());
+      setLoaded(true);
+    });
+  }, []);
   const [search, setSearch] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [repoUrl, setRepoUrl] = useState("");
@@ -362,7 +372,7 @@ export default function RepositoriesPage() {
           </div>
         </div>
 
-        {repos.length === 0 && (
+        {loaded && repos.length === 0 && (
           <p className="py-8 text-center text-sm text-on-surface-variant">
             No repositories added yet. Click Add Repository to get started.
           </p>
