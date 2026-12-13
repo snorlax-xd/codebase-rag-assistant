@@ -12,6 +12,33 @@ function withRepoParam(url: string, repoName?: string | null) {
   return `${url}&repo_name=${encodeURIComponent(repoName)}`;
 }
 
+type ValidationIssue = { loc?: (string | number)[]; msg?: string };
+
+/** Readable message for a failed response: JSON `detail` (string or FastAPI 422 list),
+ *  else the plain-text body, else the HTTP status. Never throws while reading the body. */
+export async function errorFromResponse(res: Response): Promise<Error> {
+  const text = await res.text().catch(() => "");
+  let detail: unknown = undefined;
+  try {
+    detail = (JSON.parse(text) as { detail?: unknown })?.detail;
+  } catch {
+    // not JSON: plain-text bodies (Host / Origin checks) are used as they are
+  }
+
+  if (typeof detail === "string" && detail.trim()) return new Error(detail);
+  if (Array.isArray(detail) && detail.length) {
+    const parts = (detail as ValidationIssue[]).map((d) => {
+      const loc = d.loc ?? [];
+      // FastAPI puts the location kind first ("query", "body", ...); the field name follows.
+      const where = (["query", "body", "path", "header"].includes(String(loc[0])) ? loc.slice(1) : loc).join(".");
+      return where ? `${where}: ${d.msg ?? "invalid"}` : d.msg ?? "invalid";
+    });
+    return new Error(parts.join("; "));
+  }
+  if (text.trim() && detail === undefined) return new Error(text.trim());
+  return new Error(`Request failed with status ${res.status}`);
+}
+
 export async function askQuestion(
   query: string,
   repoName?: string | null,
@@ -20,7 +47,7 @@ export async function askQuestion(
   const res = await fetch(withRepoParam(`${BASE_URL}/ask?query=${encodeURIComponent(query)}`, repoName), {
     signal,
   });
-  if (!res.ok) throw new Error((await res.json()).detail);
+  if (!res.ok) throw await errorFromResponse(res);
   return res.json();
 }
 
@@ -28,7 +55,7 @@ export async function searchCode(query: string, repoName?: string | null) {
   const res = await fetch(
     withRepoParam(`${BASE_URL}/search?query=${encodeURIComponent(query)}`, repoName)
   );
-  if (!res.ok) throw new Error((await res.json()).detail);
+  if (!res.ok) throw await errorFromResponse(res);
   return res.json();
 }
 
@@ -37,7 +64,7 @@ export async function cloneRepo(repoUrl: string) {
     `${BASE_URL}/clone-repo?repo_url=${encodeURIComponent(repoUrl)}`,
     { method: "POST" }
   );
-  if (!res.ok) throw new Error((await res.json()).detail);
+  if (!res.ok) throw await errorFromResponse(res);
   return res.json();
 }
 
@@ -46,7 +73,7 @@ export async function indexRepo(repoName: string) {
     `${BASE_URL}/index-repo?repo_name=${encodeURIComponent(repoName)}`,
     { method: "POST" }
   );
-  if (!res.ok) throw new Error((await res.json()).detail);
+  if (!res.ok) throw await errorFromResponse(res);
   return res.json();
 }
 
@@ -54,7 +81,7 @@ export async function scanRepo(repoName: string) {
   const res = await fetch(
     `${BASE_URL}/scan-repo?repo_name=${encodeURIComponent(repoName)}`
   );
-  if (!res.ok) throw new Error((await res.json()).detail);
+  if (!res.ok) throw await errorFromResponse(res);
   return res.json() as Promise<{
     repository: string;
     total_files: number;
@@ -66,6 +93,6 @@ export async function createCollection() {
   const res = await fetch(`${BASE_URL}/create-collection`, {
     method: "POST",
   });
-  if (!res.ok) throw new Error((await res.json()).detail);
+  if (!res.ok) throw await errorFromResponse(res);
   return res.json();
 }

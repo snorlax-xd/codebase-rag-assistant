@@ -1,0 +1,63 @@
+// CM-084: API client must turn every error response into a readable Error message.
+// Run: node --test tests/   (Node >= 22.18 / 23.6 strips TypeScript types; no packages needed)
+import { test, afterEach } from "node:test";
+import assert from "node:assert/strict";
+
+import { askQuestion, cloneRepo, scanRepo, searchCode } from "../src/lib/api/client.ts";
+
+const realFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+function respondWith(status, body, contentType) {
+  globalThis.fetch = async () =>
+    new Response(body, { status, headers: contentType ? { "content-type": contentType } : {} });
+}
+
+async function messageOf(promise) {
+  try {
+    await promise;
+  } catch (err) {
+    assert.ok(err instanceof Error, "rejects with an Error");
+    return err.message;
+  }
+  assert.fail("expected the call to reject");
+}
+
+test("JSON string detail is used as the message", async () => {
+  respondWith(404, JSON.stringify({ detail: "Repository is not cloned on the backend." }), "application/json");
+  assert.equal(await messageOf(scanRepo("x")), "Repository is not cloned on the backend.");
+});
+
+test("422 array detail is readable, not [object Object]", async () => {
+  respondWith(
+    422,
+    JSON.stringify({ detail: [{ type: "missing", loc: ["query", "query"], msg: "Field required" }] }),
+    "application/json"
+  );
+  const msg = await messageOf(searchCode("q"));
+  assert.ok(!msg.includes("[object Object]"), msg);
+  assert.match(msg, /Field required/);
+  assert.match(msg, /query/);
+});
+
+test("plain-text 403 from the Origin check keeps its text", async () => {
+  respondWith(403, "Cross-origin request rejected", "text/plain; charset=utf-8");
+  assert.equal(await messageOf(cloneRepo("https://github.com/a/b")), "Cross-origin request rejected");
+});
+
+test("plain-text 400 from the Host check keeps its text", async () => {
+  respondWith(400, "Invalid host header", "text/plain; charset=utf-8");
+  assert.equal(await messageOf(scanRepo("x")), "Invalid host header");
+});
+
+test("empty error body falls back to the status code", async () => {
+  respondWith(502, "", undefined);
+  assert.match(await messageOf(askQuestion("q")), /502/);
+});
+
+test("success still returns the parsed JSON", async () => {
+  respondWith(200, JSON.stringify({ results: [1, 2] }), "application/json");
+  assert.deepEqual(await searchCode("q"), { results: [1, 2] });
+});
