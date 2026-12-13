@@ -3,14 +3,14 @@
 Phase: 0 — Audit, security & stabilization only (no rebrand, redesign, new features, stack changes, or large rewrites).
 
 ## Current step
-**Step 6: PENDING** (not started; waiting for the user's instruction). Steps 1–5 and the Windows local baseline (`03c_LOCAL_BASELINE.md`) are complete.
+**Step 6: DONE** (2026-12-13), runtime security tests for repository handling → `audit/06_SEC_REPO_HANDLING.md`, tests in `tests/audit/security/`, on branch `audit/step6-security-tests`. **Next step: not yet specified** (waiting for the user's instruction).
 
 **Base ref:** the app code of `main` at commit **`334fd2b`**. `origin/main` is now `cdb3d91` only because PR #1 merged the audit files into `main`; the app code is unchanged — verified 2026-12-13: `git diff 334fd2b origin/main --stat -- backend frontend docker-compose.yml` → empty.
 
 **Rollback point:** remote tag **`stable-post-recovery`** → `334fd2bd8063ff748eb540af7e8ef1f95828beac`. The local-only `pre-audit` tag from the cloud session no longer exists (it was never pushed; push was blocked with 403).
 
 ## Working model
-One local Claude Code session on the user's Windows PC (`C:\Users\Lenovo\Desktop\cm-test`, branch `claude/quirky-pasteur-cn2qr7`). The earlier cloud session (container paths `/home/user/…`, `/tmp/claude-0/…`, branch `audit/phase0`) is **retired**; its scratchpad tools and exports are gone. Audit commits are pushed to `origin/claude/quirky-pasteur-cn2qr7` as fast-forwards only, never forced.
+One local Claude Code session on the user's Windows PC (`C:\Users\Lenovo\Desktop\cm-test`, branch `claude/quirky-pasteur-cn2qr7`; Step 6 work on `audit/step6-security-tests`, branched from it at `45f3b44`). The earlier cloud session (container paths `/home/user/…`, `/tmp/claude-0/…`, branch `audit/phase0`) is **retired**; its scratchpad tools and exports are gone. Audit commits are pushed to `origin/claude/quirky-pasteur-cn2qr7` as fast-forwards only, never forced.
 
 ## Decisions
 Recorded 2026-12-13 from the user.
@@ -43,13 +43,14 @@ Recorded 2026-12-13 from the user.
 - [x] Step 5: `audit/ISSUES.md` (71 issues, CM-001…CM-072, severity blank), `audit/04_STATIC_ANALYSIS.md`, `audit/05_DEAD_CODE_AND_DEPS.md`. Tools ran on a scratch export; gitleaks on all refs. No app code changed, nothing deleted.
 - [x] Local baseline (2026-12-13, user's Windows PC, PowerShell 5.1, no Docker): `audit/03c_LOCAL_BASELINE.md` + scripts `audit/local/{start-all,stop-all,status,common}.ps1`. Branch `audit/local-setup` from `claude/quirky-pasteur-cn2qr7` @ `1656d1a`; app code verified = `334fd2b`. Python 3.11.16 (uv), Qdrant 1.20.3 (SHA-256 verified) at `C:\qdrant`, all services bound to 127.0.0.1 only (netstat-verified). Dummy key, no Gemini calls, no clones. Nothing under `backend/`/`frontend/` modified. New candidate findings W1–W8 in 03c §4 (notably **W1 DNS rebinding: no Host-header check on backend or Qdrant**, W2 cross-site simple GETs, W3 `127.0.0.1:3000` origin rejected by CORS, W4 `.venv` not gitignored). Fast-forwarded into `claude/quirky-pasteur-cn2qr7` on 2026-12-13.
 - [x] Housekeeping (2026-12-13, docs only): W1–W8 added to `ISSUES.md` as CM-073…CM-077 (W5 linked to CM-018; W6–W8 + process note combined into CM-077); STATE updated for the Windows working model.
+- [x] Step 6 (2026-12-13, branch `audit/step6-security-tests`): runtime security tests for repository handling, run on this PC against app code `334fd2b` → `audit/06_SEC_REPO_HANDLING.md`; pytest suite `tests/audit/security/` (57 passed, 57 strict-xfailed = confirmed issues; becomes the regression suite); test tooling in `backend/requirements-dev.txt` (pytest 9.2.0, httpx 0.28.1) installed into `backend\.venv`. Gemini and Qdrant fully mocked, no network, collection name patched (never `codebase_chunks`), all files in pytest tmp. Verdicts: CM-001, 005, 006, 009, 030, 032, 064 **confirmed**; CM-053 **partial** (junctions/file symlinks followed + junction-loop DoS; cloned symlinks only with `core.symlinks=true`); new **CM-078** (Windows clone target escapes `repositories/` incl. absolute/UNC). Nothing fixed; no `backend/app` or `frontend/` change.
 
 ## Open findings
-**Single source of truth: `audit/ISSUES.md`** (76 issues, CM-001…CM-077; status confirmed/unconfirmed; severity not yet classified). Highlights:
+**Single source of truth: `audit/ISSUES.md`** (77 issues, CM-001…CM-078; status confirmed/unconfirmed; severity not yet classified). Highlights:
 - **CM-073 DNS rebinding: no Host-header check on backend or Qdrant** · CM-074 cross-site simple requests not blocked (CSRF) · CM-075 app unusable when opened at `127.0.0.1:3000` (CORS).
-- CM-003 no auth/isolation anywhere · CM-002 unauthenticated `/delete-collection` · CM-001 path-traversal candidate (unconfirmed; needs runtime test).
+- CM-003 no auth/isolation anywhere · CM-002 unauthenticated `/delete-collection` · **CM-001 path traversal confirmed at runtime** (`/scan-repo` reads and `/index-repo` sends to Gemini any directory reachable by `..` from `backend\`) · CM-078 clone target escape / UNC probe · CM-053 junction follow + loop DoS · CM-030/032 secrets in supported files embedded and returned.
 - **CM-061 Next.js build secrets (preview-mode + RSC encryption keys) in public repo history** (`frontend_1.md`, commit `3da31c0`; gitleaks). Removal from history = user decision.
-- CM-062 `next@16.2.6` 25 advisories (2 critical per npm; applicability unassessed) · CM-064 GitPython 3.1.50, 30 advisories, `clone_from(<user URL>)` · CM-065 Starlette 1.0.0, 5 advisories.
+- CM-062 `next@16.2.6` 25 advisories (2 critical per npm; applicability unassessed) · CM-064 GitPython 3.1.50, 33 advisories, 2 reachable via `clone_from` (GHSA-rwj8 env-var expansion of the URL, GHSA-239g), fix ≥ 3.2.1 · CM-065 Starlette 1.0.0, 5 advisories.
 - CM-037/038 import-time crash without key + compose doesn't pass it · CM-029 `/collection-info` always 500 · CM-025 collection never auto-created · CM-013 fake "synced" · CM-026 ungrounded citations.
 - CM-057 **[FNP]** `/ask` TypeError on feature-next-phase.
 - Dead code: 12 groups certainly dead, 13 need decision (`05_DEAD_CODE_AND_DEPS.md`).
@@ -73,11 +74,12 @@ Earlier items:
 - [~] *Superseded by Decision 1 (not deployed):* ~~Confirm which branch/commit is deployed on Railway and Vercel~~ (dashboards show the commit SHA; or check whether the backend's public `/openapi.json` lists `/index-status` → indicates `feature-next-phase`). If it is `feature-next-phase`, production chat is returning 500s.
 - [x] Decide audit target → Decision 2 (`main` + selective ports).
 - Static-analysis limits: semgrep registry packs blocked (`semgrep.dev` 403) → used github.com/semgrep/semgrep-rules @ `8eb1ac1`; advisory reachability not assessed; no taint/inter-file analysis.
-- Not yet exercised (need GitHub egress / mocked Gemini): `/clone-repo`, `/index-repo`, `/search`, `/ask`. Remaining runtime checks queued: symlinks in clones, odd clone URLs (`..`, query strings), Monaco language IDs.
+- Not yet exercised: a real network clone via `/clone-repo`, `/search`, `/ask` with real Gemini, Monaco language IDs. Done in Step 6 with mocks: `/index-repo`, `/scan-repo`, clone URL handling, symlinks/junctions in repos and local clones.
 
 ## How to resume (Windows PC)
 1. Repo: `C:\Users\Lenovo\Desktop\cm-test` (public `snorlax-xd/codebase-rag-assistant`), branch `claude/quirky-pasteur-cn2qr7`. Run `git status` (expect clean) and `git fetch origin`.
-2. Read this file, then `audit/ISSUES.md`; continue with the step the user specifies (next: Step 6).
+2. Read this file, then `audit/ISSUES.md`; continue with the step the user specifies (Step 6 done; next not yet specified).
+   - Security regression suite: `$env:PYTHONDONTWRITEBYTECODE='1'; backend\.venv\Scripts\python.exe -m pytest tests\audit\security -s -rA` (needs `pip install -r backend\requirements-dev.txt`; ~70 s; expect 57 passed, 57 xfailed).
 3. Local stack (all bound to 127.0.0.1; details in `03c_LOCAL_BASELINE.md` §5), from the repo root in PowerShell:
    - Start: `powershell -ExecutionPolicy Bypass -File audit\local\start-all.ps1`
    - Status: `powershell -ExecutionPolicy Bypass -File audit\local\status.ps1`
