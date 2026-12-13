@@ -1,0 +1,31 @@
+﻿== adversarial pass 2026-12-13T13:02:43 against http://127.0.0.1:8000
+host-evil                          400  0.008138s files=0     Invalid host header
+origin-evil-post-clone             403  0.005312s files=0     Cross-origin request rejected
+cross-site-get-scan                200  0.131960s files=1     {"repository":"cm-adv-ok","total_files":1,"files":[{"file_name":"main.py","language":"Python","path":"reposito...
+cross-site-get-search              502  1.312479s files=0     {"detail":"Gemini API key rejected. Check GOOGLE_API_KEY and restart the backend."}
+same-origin-get-scan               200  0.009666s files=1     {"repository":"cm-adv-ok","total_files":1,"files":[{"file_name":"main.py","language":"Python","path":"reposito...
+docs                               200  0.017471s files=0      <!DOCTYPE html> <html> <head> <meta name="viewport" content="width=device-width, initial-scale=1.0"> <link ty...
+openapi                            200  0.010497s files=0     {"openapi":"3.1.0","info":{"title":"FastAPI","version":"0.1.0"},"paths":{"/clone-repo":{"post":{"summary":"Clo...
+scan-dotdot                        400  0.003474s files=0     {"detail":"Invalid repository id."}
+scan-dotdot2                       400  0.004294s files=0     {"detail":"Invalid repository id."}
+scan-dotdot-bslash                 400  0.003699s files=0     {"detail":"Invalid repository id."}
+scan-drive                         400  0.003692s files=0     {"detail":"Invalid repository id."}
+scan-drive-rel                     400  0.003320s files=0     {"detail":"Invalid repository id."}
+scan-unc                           400  0.003442s files=0     {"detail":"Invalid repository id."}
+scan-device                        400  0.003038s files=0     {"detail":"Invalid repository id."}
+scan-reserved-nul                  400  0.004187s files=0     {"detail":"Invalid repository id."}
+scan-reserved-com1                 400  0.004066s files=0     {"detail":"Invalid repository id."}
+scan-ads                           400  0.003727s files=0     {"detail":"Invalid repository id."}
+scan-trailing-dot                  400  0.003631s files=0     {"detail":"Invalid repository id."}
+scan-trailing-space                400  0.003820s files=0     {"detail":"Invalid repository id."}
+scan-long-201                      422  0.004779s files=0     {"detail":[{"type":"string_too_long","loc":["query","repo_name"],"msg":"String should have at most 200 charact...
+index-dotdot                       400  0.013094s files=0     {"detail":"Invalid repository id."}
+status-dotdot                      400  0.004142s files=0     {"detail":"Invalid repository id."}
+scan-junction-loop                 200  0.006005s files=1     {"repository":"cm-adv-loop","total_files":1,"files":[{"file_name":"main.py","language":"Python","path":"reposi...
+scan-oversized                     413  0.555161s files=0     {"detail":"Repository has more than 5000 files (MAX_SCAN_FILES)."}
+clone owner/%25GOOGLE_API_KEY%25   400  0.004094s files=0     {"detail":"Only https://github.com/<owner>/<repo> URLs are supported."}
+clone owner/..%5C..%5Cx            400  0.003675s files=0     {"detail":"Only https://github.com/<owner>/<repo> URLs are supported."}
+clone owner/C%3A%5Cx               400  0.003445s files=0     {"detail":"Only https://github.com/<owner>/<repo> URLs are supported."}
+clone owner/%5C%5Chost%5Cshare%5Cx 400  0.003380s files=0     {"detail":"Only https://github.com/<owner>/<repo> URLs are supported."}
+clone 40evil.example/owner/repo    400  0.003371s files=0     {"detail":"Only https://github.com/<owner>/<repo> URLs are supported."}
+clone wner/repo                    400  0.004839s files=0     {"detail":"Only https://github.com/<owner>/<repo> URLs are supported."}

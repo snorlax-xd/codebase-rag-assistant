@@ -25,7 +25,7 @@ Recorded 2026-12-13 from the user.
 6. **Section D decisions** (user: "Accept all", 2026-12-13): see the next item.
 
 ## Fix-work rules and test baseline (recorded 2026-12-13)
-All fix work follows `audit/FIX_RULES.md`. Resume point: user's choice of next section (remaining: CM-095/096 placeholders, CM-089, CM-091, CM-098, CM-099, security items).
+All fix work follows `audit/FIX_RULES.md`. **Resume point: Section A batch A2 (CM-007, CM-008, CM-009 rest, CM-030, CM-032, CM-014, CM-026 backend) on `fix/section-a-security`.** A1 done (`60fd93f`…`3af4768`, see `audit/08_SECURITY_FIXES.md`).
 
 Test baseline on `fix/broken-behaviour` @ `1d4d9e9` (clean tree; `fix/localhost-only` is an ancestor):
 
