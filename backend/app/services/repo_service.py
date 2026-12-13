@@ -223,10 +223,7 @@ def index_repository(repo_path: str, on_progress=None):
 
                     indexed_count += 1
 
-                    print(
-                        f"Indexed chunk {indexed_count} "
-                        f"from {file_data['file_name']}"
-                    )
+                    logger.debug("Indexed chunk %d from %s", indexed_count, file_data["path"])
 
                 except EmbeddingAuthError:
                     raise
@@ -235,10 +232,7 @@ def index_repository(repo_path: str, on_progress=None):
 
                     last_error = str(e)
 
-                    print(
-                        f"Skipping chunk from "
-                        f"{file_data['file_name']}: {e}"
-                    )
+                    logger.warning("Skipping chunk from %s: %s", file_data["path"], type(e).__name__)
 
                     skipped_count += 1
                     continue

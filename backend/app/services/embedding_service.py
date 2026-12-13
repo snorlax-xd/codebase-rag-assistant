@@ -1,6 +1,12 @@
+import logging
 import os
 import time
+
 import requests
+
+from app.logging_setup import redact
+
+logger = logging.getLogger("app.embedding")
 
 
 GEMINI_API_KEY = os.getenv("GOOGLE_API_KEY")
@@ -22,6 +28,15 @@ def _is_key_rejection(status_code: int, body: str) -> bool:
     return status_code == 400 and ("API_KEY_INVALID" in body or "API key not valid" in body)
 
 
+def _error_message(response) -> str:
+    """Gemini's short error message only (never the request or the whole body)."""
+    try:
+        message = response.json().get("error", {}).get("message", "")
+    except ValueError:
+        message = ""
+    return redact(str(message))[:200] or "no message"
+
+
 def generate_embedding(text: str):
 
     if not GEMINI_API_KEY:
@@ -39,7 +54,6 @@ def generate_embedding(text: str):
     url = (
         f"{BASE_URL}/"
         f"{EMBEDDING_MODEL}:embedContent"
-        f"?key={GEMINI_API_KEY}"
     )
 
     payload = {
@@ -54,8 +68,10 @@ def generate_embedding(text: str):
         }
     }
 
+    # The key travels in a header, never in the URL (CM-007).
     headers = {
-        "Content-Type": "application/json"
+        "Content-Type": "application/json",
+        "x-goog-api-key": GEMINI_API_KEY,
     }
 
     # Free-tier rate limiting safety
@@ -77,15 +93,8 @@ def generate_embedding(text: str):
 
                 data = response.json()
 
-                if "embedding" not in data:
-                    raise Exception(
-                        f"Embedding missing in response: {data}"
-                    )
-
-                if "values" not in data["embedding"]:
-                    raise Exception(
-                        f"Embedding values missing: {data}"
-                    )
+                if "values" not in data.get("embedding", {}):
+                    raise Exception("Gemini response has no embedding values")
 
                 return data["embedding"]["values"]
 
@@ -100,14 +109,8 @@ def generate_embedding(text: str):
 
                 wait_time = (attempt + 1) * 15
 
-                print(
-                    f"Gemini API temporary error "
-                    f"{response.status_code}. "
-                    f"Retrying in {wait_time}s "
-                    f"({attempt + 1}/7)"
-                )
-
-                print(response.text)
+                logger.warning("Gemini embedding HTTP %s, retrying in %ss (%s/7)",
+                               response.status_code, wait_time, attempt + 1)
 
                 time.sleep(wait_time)
 
@@ -120,20 +123,15 @@ def generate_embedding(text: str):
                 )
 
             raise Exception(
-                f"Gemini API Error "
-                f"{response.status_code}: "
-                f"{response.text}"
+                f"Gemini API Error {response.status_code}: {_error_message(response)}"
             )
 
         except requests.exceptions.RequestException as error:
 
             wait_time = (attempt + 1) * 10
 
-            print(
-                f"Network error: {error}. "
-                f"Retrying in {wait_time}s "
-                f"({attempt + 1}/7)"
-            )
+            logger.warning("Gemini embedding network error (%s), retrying in %ss (%s/7)",
+                           type(error).__name__, wait_time, attempt + 1)
 
             time.sleep(wait_time)
 

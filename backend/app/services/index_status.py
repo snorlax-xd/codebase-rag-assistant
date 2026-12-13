@@ -5,10 +5,10 @@ after a backend restart every repo reads as "unknown" and the UI offers a re-ind
 
 States: queued -> running -> done | failed.  Never indexed (in this process): unknown.
 """
-import os
-import re
 import threading
 from datetime import datetime, timezone
+
+from app.logging_setup import redact as _redact
 
 ACTIVE_STATES = frozenset({"queued", "running"})
 MAX_ERROR_CHARS = 300
@@ -22,12 +22,8 @@ def _now() -> str:
 
 
 def redact(text: str) -> str:
-    """Remove the Gemini key from error text (it travels in the URL query, CM-007)."""
-    text = re.sub(r"(key=)[^&\s'\"]+", r"\1<redacted>", str(text))
-    key = os.getenv("GOOGLE_API_KEY")
-    if key:
-        text = text.replace(key, "<redacted>")
-    return text[:MAX_ERROR_CHARS]
+    """Remove keys and configured secrets from error text (shared rule, CM-007), capped."""
+    return _redact(text)[:MAX_ERROR_CHARS]
 
 
 def get(repo: str) -> dict:

@@ -1,9 +1,13 @@
-from fastapi import FastAPI
-from app.api.repo_api import router as repo_router
-from fastapi.middleware.cors import CORSMiddleware
-from starlette.middleware.trustedhost import TrustedHostMiddleware
-from app.security import OriginCheckMiddleware, allowed_hosts, cors_origins
-from app.errors import UnhandledErrorMiddleware
+from app.logging_setup import configure_logging
+
+configure_logging()
+
+from fastapi import FastAPI  # noqa: E402
+from app.api.repo_api import router as repo_router  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from starlette.middleware.trustedhost import TrustedHostMiddleware  # noqa: E402
+from app.security import OriginCheckMiddleware, allowed_hosts, cors_origins  # noqa: E402
+from app.errors import UnhandledErrorMiddleware  # noqa: E402
 
 app = FastAPI()
 app.include_router(repo_router)

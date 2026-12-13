@@ -1,3 +1,4 @@
+import logging
 import os
 import time
 
@@ -15,6 +16,8 @@ if not GOOGLE_API_KEY:
     raise Exception(
         "GOOGLE_API_KEY environment variable missing"
     )
+
+logger = logging.getLogger("app.llm")
 
 # NEW OFFICIAL CLIENT
 client = genai.Client(
@@ -129,15 +132,10 @@ def generate_response(
                 )
 
             if not response.text:
-                raise Exception(
-                    f"Gemini returned empty text: {response}"
-                )
+                raise Exception("Gemini returned empty text")
 
             answer = response.text.strip()
-
-            print("========== GEMINI SUCCESS ==========")
-            print(answer[:500])
-            print("====================================")
+            logger.info("Gemini answer generated (%d chars)", len(answer))
 
             return answer
 
@@ -145,17 +143,13 @@ def generate_response(
 
             last_error = error
 
-            print("========== GEMINI ERROR ==========")
-            print(str(error))
-            print("==================================")
+            logger.warning("Gemini generation attempt %d failed: %s", attempt + 1, type(error).__name__)
 
             if attempt < MAX_RETRIES - 1:
 
                 wait_time = (attempt + 1) * 3
 
-                print(
-                    f"Retrying in {wait_time}s..."
-                )
+                logger.info("Retrying generation in %ss", wait_time)
 
                 time.sleep(wait_time)
 
