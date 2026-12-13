@@ -39,20 +39,23 @@ def test_config_limits_exist_and_are_read_through_get_settings():
     assert names and users
 
 
-@pytest.mark.xfail(reason="CM-005 confirmed on 334fd2b: no file-count cap in scan_repository", strict=True)
-def test_scan_has_a_file_count_cap(ws):
+def test_scan_has_a_file_count_cap(ws, monkeypatch):
+    """CM-005 (fixed in A1; was xfail on 334fd2b: no file-count cap)."""
+    monkeypatch.setenv("MAX_SCAN_FILES", "1000")
     repo = ws.repos / "many"
     repo.mkdir()
     n = 3000
     for i in range(n):
         (repo / f"f{i:04d}.md").write_text(f"x{i}\n", encoding="utf-8")
-    files = file_service.scan_repository(str(repo))
-    evidence("file-count", created=n, returned=len(files))
-    assert len(files) < n
+    with pytest.raises(file_service.RepoTooLarge) as exc:
+        file_service.scan_repository(str(repo))
+    evidence("file-count", created=n, error=str(exc.value))
+    assert "1000" in str(exc.value)
 
 
-@pytest.mark.xfail(reason="CM-005 confirmed on 334fd2b: no total-size cap (per-file cap only)", strict=True)
-def test_scan_has_a_total_size_cap(ws, client):
+def test_scan_has_a_total_size_cap(ws, client, monkeypatch):
+    """CM-005 (fixed in A1; was xfail on 334fd2b: no total-size cap)."""
+    monkeypatch.setenv("MAX_REPO_BYTES", "10000000")
     repo = ws.repos / "bulky"
     repo.mkdir()
     per_file = 240_000  # just under MAX_TEXT_FILE_BYTES (250 000)
@@ -60,11 +63,11 @@ def test_scan_has_a_total_size_cap(ws, client):
     line = ("y" * 99 + "\n").encode()
     for i in range(count):
         (repo / f"b{i:02d}.md").write_bytes(line * (per_file // len(line)))
-    files = file_service.scan_repository(str(repo))
-    total_read = sum(len(f.get("content", "")) for f in files)
+    with pytest.raises(file_service.RepoTooLarge):
+        file_service.scan_repository(str(repo))
     r = client.get("/scan-repo", params={"repo_name": "bulky"})
-    evidence("total-size", files=len(files), bytes_read=total_read, scan_repo_response_bytes=len(r.content))
-    assert total_read < 10_000_000
+    evidence("total-size", status=r.status_code, body=r.text[:120], scan_repo_response_bytes=len(r.content))
+    assert r.status_code == 413 and len(r.content) < 1000
 
 
 def test_per_file_size_cap_exists(ws):
@@ -78,12 +81,39 @@ def test_per_file_size_cap_exists(ws):
     assert "content" not in files["big.md"] and "content" in files["edge.md"]
 
 
-@pytest.mark.xfail(reason="CM-005 confirmed on 334fd2b: index_repository embeds every chunk, no cap", strict=True)
-def test_index_has_a_chunk_cap(ws, captured):
+def test_index_has_a_chunk_cap(ws, captured, monkeypatch):
+    """CM-005 (fixed in A1; was xfail on 334fd2b: every chunk embedded): an over-limit repo
+    is refused before any embedding call."""
+    monkeypatch.setenv("MAX_SCAN_FILES", "100")
     repo = ws.repos / "chunky"
     repo.mkdir()
     for i in range(500):
         (repo / f"c{i:03d}.md").write_text(f"chunk {i}\n", encoding="utf-8")
-    result = repo_service.index_repository(os.path.join("repositories", "chunky"))
-    evidence("index-chunks", result=result, embed_calls=len(captured.embedded))
-    assert len(captured.embedded) < 500
+    with pytest.raises(file_service.RepoTooLarge):
+        repo_service.index_repository(os.path.join("repositories", "chunky"))
+    evidence("index-chunks", embed_calls=len(captured.embedded))
+    assert captured.embedded == []
+
+
+def test_scan_depth_limit(ws, monkeypatch):
+    monkeypatch.setenv("MAX_SCAN_DEPTH", "3")
+    repo = ws.repos / "deep"
+    d = repo
+    for i in range(6):
+        d = d / f"d{i}"
+    d.mkdir(parents=True)
+    (d / "deep.py").write_text("x = 1\n", encoding="utf-8")
+    (repo / "top.py").write_text("y = 1\n", encoding="utf-8")
+    result = file_service.scan_repo(str(repo))
+    evidence("depth", files=[f["file_name"] for f in result.files], skipped=result.skipped)
+    assert [f["file_name"] for f in result.files] == ["top.py"]
+    assert any(s["reason"] == "too deep" for s in result.skipped)
+
+
+def test_non_utf8_and_oversized_files_are_reported(ws):
+    repo = ws.repos / "mixed"
+    repo.mkdir()
+    (repo / "latin1.md").write_bytes("caf\xe9".encode("latin-1"))
+    (repo / "big.md").write_bytes(b"z" * 250_001)
+    reasons = {s["path"].split(os.sep)[-1]: s["reason"] for s in file_service.scan_repo(str(repo)).skipped}
+    assert reasons == {"latin1.md": "not UTF-8", "big.md": "too large"}

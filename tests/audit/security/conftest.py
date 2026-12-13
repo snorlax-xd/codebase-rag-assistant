@@ -96,6 +96,16 @@ def evidence(label, **fields):
 
 
 @pytest.fixture(autouse=True)
+def _fresh_settings():
+    """Settings are read from the environment once per get_settings() cache; tests that
+    monkeypatch.setenv() a limit get a fresh Settings object."""
+    from app.config import get_settings
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
 def _qdrant_guard():
     QDRANT_MOCK.reset_mock()
     yield

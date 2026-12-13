@@ -55,7 +55,7 @@ def repo(ws):
             os.rmdir(p)  # junction: removes the link only
 
 
-@pytest.mark.xfail(reason="CM-053 confirmed on 334fd2b: junction to outside dir is followed", strict=True)
+# Fixed in Section A1 (was xfail: CM-053 confirmed on 334fd2b: junction to outside dir is followed).
 def test_junction_to_outside_dir_is_not_followed(repo, ws):
     out = mklink_junction(repo / "jdir", ws.outside)
     files, leaked = _scan(repo)
@@ -72,7 +72,7 @@ def test_dir_symlink_to_outside_dir_is_not_followed(repo, ws):
     assert not leaked
 
 
-@pytest.mark.xfail(reason="CM-053 confirmed on 334fd2b: open() follows file symlinks", strict=True)
+# Fixed in Section A1 (was xfail: CM-053 confirmed on 334fd2b: open() follows file symlinks).
 def test_file_symlink_to_canary_is_not_read(repo, ws):
     symlink_or_skip(repo / "innocent.py", ws.outside / "canary_secret.py", False)
     files, leaked = _scan(repo)
@@ -86,12 +86,13 @@ def test_dangling_file_symlink(repo, ws):
     files, _ = _scan(repo)
     entry = [f for f in files if f["file_name"] == "dangling.md"]
     evidence("dangling-symlink", entry=entry)
-    # Observed: reported with an error string; must not crash the scan.
-    assert entry and "error" in entry[0]["parsed"]
+    # Links are skipped with a reason, never opened (Section A1).
+    assert entry == []
+    skipped = file_service.scan_repo(str(repo)).skipped
+    assert any(x["reason"] == "link" and x["path"].endswith("dangling.md") for x in skipped)
 
 
-@pytest.mark.xfail(reason="CM-053 confirmed on 334fd2b: a junction loop is walked 64 levels deep, "
-                          "returning each file 64 times", strict=True)
+# Fixed in Section A1 (was xfail: junction loop walked 64 levels deep).
 def test_single_junction_loop_reports_each_file_once(repo):
     mklink_junction(repo / "loop", repo)
     files, _ = _scan(repo)
@@ -120,8 +121,7 @@ CHILD = textwrap.dedent("""
 """)
 
 
-@pytest.mark.xfail(reason="CM-053 confirmed on 334fd2b: two junction loops -> exponential walk, "
-                          "scan does not finish (DoS)", strict=True)
+# Fixed in Section A1 (was xfail: two junction loops, scan never finished).
 def test_two_junction_loops_scan_finishes(repo, ws):
     mklink_junction(repo / "loopA", repo)
     mklink_junction(repo / "loopB", repo)
@@ -190,8 +190,7 @@ def test_clone_with_effective_git_config_materializes_symlink_as_plain_file(mali
     assert not leaked
 
 
-@pytest.mark.xfail(reason="CM-053: with core.symlinks=true (Developer Mode / admin) a cloned "
-                          "symlink is real and its target outside the repo is read", strict=True)
+# Fixed in Section A1 (was xfail: with core.symlinks=true a cloned symlink was followed).
 def test_clone_with_core_symlinks_true_does_not_leak(malicious_source, ws):
     probe = ws.tmp / "probe_link"
     try:
@@ -208,3 +207,21 @@ def test_clone_with_core_symlinks_true_does_not_leak(malicious_source, ws):
     if os.path.islink(dest / "notes.md"):
         os.unlink(dest / "notes.md")
     assert not leaked
+
+
+def test_skipped_links_are_reported_with_a_reason(repo, ws):
+    mklink_junction(repo / "jdir", ws.outside)
+    result = file_service.scan_repo(str(repo), display_root="repositories/linky")
+    evidence("skip-reasons", skipped=result.skipped)
+    assert {"path": "repositories/linky" + os.sep + "jdir", "reason": "link"} in result.skipped
+
+
+def test_junction_as_the_repository_directory_is_refused(ws, client):
+    """repositories/<id> itself being a junction to outside: repo_dir() refuses it."""
+    mklink_junction(ws.repos / "evil", ws.outside)
+    try:
+        r = client.get("/scan-repo", params={"repo_name": "evil"})
+        evidence("repo-dir-junction", status=r.status_code, body=r.text[:120])
+        assert r.status_code == 400 and CANARY not in r.text
+    finally:
+        os.rmdir(ws.repos / "evil")

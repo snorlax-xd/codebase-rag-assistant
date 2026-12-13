@@ -11,7 +11,7 @@ from app.services.repo_service import (
     search_repository,
     executor
 )
-from app.services.file_service import scan_repository
+from app.services.file_service import RepoTooLarge, scan_repository
 from app.services import index_status
 from app.services.embedding_service import EmbeddingAuthError
 from app.services.qdrant_service import create_collection, search_similar_chunks
@@ -52,7 +52,10 @@ def clone_repo(repo_url: str = Query(..., min_length=1, max_length=2000)):
 @router.get("/scan-repo")
 def scan_repo(repo_name: str = Query(..., min_length=1, max_length=200)):
     repo_path = _existing_repo(repo_name)
-    scanned_files = scan_repository(str(repo_path), display_root=_display_root(repo_name))
+    try:
+        scanned_files = scan_repository(str(repo_path), display_root=_display_root(repo_name))
+    except RepoTooLarge as error:
+        raise HTTPException(status_code=413, detail=str(error)) from None
     return {
         "repository": repo_name,
         "total_files": len(scanned_files),
@@ -94,6 +97,9 @@ def _run_index(repo_name: str, repo_path: str):
         )
     except EmbeddingAuthError:
         index_status.update(repo_name, state="failed", error=KEY_REJECTED)
+        return
+    except RepoTooLarge as error:
+        index_status.update(repo_name, state="failed", error=str(error))
         return
     except Exception as error:
         logger.exception("Indexing %s failed", repo_name)
