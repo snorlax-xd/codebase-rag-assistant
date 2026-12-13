@@ -48,6 +48,9 @@ These are optional environment variables for the backend process (see `backend/.
 | `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Browser origins allowed to call the API. POST/DELETE requests with any other `Origin` are rejected with 403 |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1` | `Host` header values the backend answers to. Any other value gets 400 |
 | `QDRANT_HOST` / `QDRANT_PORT` | `localhost` / `6333` | Qdrant location |
+| `ASK_MAX_CONCURRENT` / `ASK_PER_MINUTE` | `2` / `30` | Request limits for `/ask` (429 with `Retry-After` when exceeded; `0` disables a cap). |
+| `SEARCH_MAX_CONCURRENT` / `SEARCH_PER_MINUTE` | `2` / `30` | Same for `/search`. |
+| `CLONE_MAX_CONCURRENT` / `CLONE_PER_MINUTE` | `1` / `10` | Same for `/clone-repo`. Indexing always runs one job at a time (409 otherwise). |
 | `ADMIN_TOKEN` | unset | Required in the `X-Admin-Token` header by `DELETE /delete-collection` (drops every indexed chunk). Unset = the endpoint always answers 403. |
 | `ENABLE_DOCS` | unset | Set to `1` to serve `/docs`, `/redoc` and `/openapi.json` (off by default). |
 | `QDRANT_API_KEY` | set by `start-all.ps1` | Qdrant API key. `start-all.ps1` creates 256 random bits once in `C:\cm-local\qdrant-api-key.txt` (readable only by your user, never in the repository, never printed) and gives it to Qdrant (`QDRANT__SERVICE__API_KEY`) and to the backend. Delete the file to rotate the key (then restart). |

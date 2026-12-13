@@ -2,7 +2,7 @@ import hmac
 import logging
 import os
 
-from fastapi import APIRouter, BackgroundTasks, Header, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query
 from fastapi import HTTPException
 from pathlib import Path
 import asyncio
@@ -23,6 +23,7 @@ from app.services.qdrant_service import search_similar_chunks
 from app.services.embedding_service import generate_embedding
 from app.services.llm_service import generate_response
 from app.errors import new_error_id
+from app.limits import limited
 from app.repo_paths import InvalidRepoId, InvalidRepoPath, RepoNotFound, repo_dir, resolve_repo_file, validate_repo_id
 
 
@@ -65,7 +66,7 @@ def _display_root(repo_id: str) -> str:
     return f"repositories/{repo_id}"
 
 
-@router.post("/clone-repo")
+@router.post("/clone-repo", dependencies=[Depends(limited("clone"))])
 def clone_repo(repo_url: str = Query(..., min_length=1, max_length=2000)):
     result = clone_repository(repo_url)
     return result
@@ -134,10 +135,10 @@ async def index_repo(
 ):
     repo_path = str(_existing_repo(repo_name))
     if not index_status.try_start(repo_name):
-        raise HTTPException(
-            status_code=409,
-            detail="Indexing is already running for this repository."
-        )
+        running = index_status.active_repos()
+        detail = ("Indexing is already running for this repository." if repo_name in running
+                  else "Another repository is being indexed; try again when it finishes.")
+        raise HTTPException(status_code=409, detail=detail)
     background_tasks.add_task(_run_index, repo_name, repo_path)
     return {
         "status": "indexing_started",
@@ -193,7 +194,7 @@ def get_index_status(repo_name: str = Query(..., min_length=1, max_length=200)):
     return index_status.get(repo_name)
 
 
-@router.get("/search")
+@router.get("/search", dependencies=[Depends(limited("search"))])
 def search_code(
     query: str = Query(..., min_length=1, max_length=2000),
     repo_name: str | None = Query(None, min_length=1, max_length=200),
@@ -248,7 +249,7 @@ def _ask_sync(query: str, repo_name: str | None = None):
     }
 
 
-@router.get("/ask")
+@router.get("/ask", dependencies=[Depends(limited("ask"))])
 async def ask_question(
     query: str = Query(..., min_length=1, max_length=2000),
     repo_name: str | None = Query(None, min_length=1, max_length=200),

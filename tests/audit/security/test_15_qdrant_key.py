@@ -6,8 +6,6 @@ needs the key, which no web page can know. The backend passes QDRANT_API_KEY to 
 client with https=False: qdrant-client switches to https whenever an api_key is set
 (qdrant_remote.py: `https if https is not None else api_key is not None`).
 """
-from pathlib import Path
-
 from conftest import REPO_ROOT, evidence
 
 from app.services import qdrant_service
@@ -39,4 +37,9 @@ def test_start_script_generates_and_passes_the_key_without_printing_it():
 def test_key_file_is_outside_the_repository():
     script = (REPO_ROOT / "audit" / "local" / "common.ps1").read_text(encoding="utf-8")
     assert "$LocalRoot   = 'C:\\cm-local'" in script
-    assert not list(Path(REPO_ROOT).rglob("qdrant-api-key.txt"))
+    # Neither tracked nor untracked-but-not-ignored anywhere in the repository (git is fast;
+    # walking node_modules is not).
+    import subprocess
+    listed = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+                            cwd=REPO_ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
+    assert not [p for p in listed if p.endswith("qdrant-api-key.txt")]

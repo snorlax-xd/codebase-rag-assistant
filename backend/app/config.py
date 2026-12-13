@@ -88,6 +88,14 @@ class Settings:
         )
 
         self.clone_timeout_seconds = _int_env("GIT_CLONE_TIMEOUT_SECONDS", 120)
+
+        # Request limits (CM-004); 0 disables a cap.
+        self.ask_max_concurrent = _int_env("ASK_MAX_CONCURRENT", 2)
+        self.ask_per_minute = _int_env("ASK_PER_MINUTE", 30)
+        self.search_max_concurrent = _int_env("SEARCH_MAX_CONCURRENT", 2)
+        self.search_per_minute = _int_env("SEARCH_PER_MINUTE", 30)
+        self.clone_max_concurrent = _int_env("CLONE_MAX_CONCURRENT", 1)
+        self.clone_per_minute = _int_env("CLONE_PER_MINUTE", 10)
         self.index_workers = _int_env("INDEX_WORKERS", 4)
 
 

@@ -32,10 +32,16 @@ def get(repo: str) -> dict:
         return dict(entry) if entry else {"repo": repo, "state": "unknown"}
 
 
-def try_start(repo: str) -> bool:
-    """Mark a run as queued; False if one is already queued or running for this repo."""
+def active_repos() -> list[str]:
     with _lock:
-        if _status.get(repo, {}).get("state") in ACTIVE_STATES:
+        return [r for r, e in _status.items() if e.get("state") in ACTIVE_STATES]
+
+
+def try_start(repo: str) -> bool:
+    """Mark a run as queued; False if any repository is queued or running (one job at a
+    time across all repositories, CM-004)."""
+    with _lock:
+        if any(e.get("state") in ACTIVE_STATES for e in _status.values()):
             return False
         _status[repo] = {
             "repo": repo,

@@ -96,6 +96,15 @@ def evidence(label, **fields):
 
 
 @pytest.fixture(autouse=True)
+def _fresh_limits():
+    """Request limits are process-wide counters; every test starts with none used."""
+    from app import limits
+    limits.reset()
+    yield
+    limits.reset()
+
+
+@pytest.fixture(autouse=True)
 def _fresh_settings():
     """Settings are read from the environment once per get_settings() cache; tests that
     monkeypatch.setenv() a limit get a fresh Settings object."""
