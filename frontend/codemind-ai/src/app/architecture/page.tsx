@@ -8,9 +8,16 @@ import AppShell from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { GlassPanel } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import {
+  announce,
+  checkRepoId,
+  readActiveRepo,
+  repoFromEvent,
+  savedRepoIds,
+  setActiveRepo as makeActive,
+} from "@/lib/repoId";
 import { scanRepo, type ScannedFile } from "@/lib/api/client";
 
-const ACTIVE_REPO_KEY = "codemind_active_repo";
 const REPOS_KEY = "codemind_repos";
 const ARCH_HISTORY_KEY = "codemind_architecture_history";
 
@@ -101,10 +108,7 @@ export default function ArchitecturePage() {
     }
 
     // Update active repo so topbar pill and other pages stay in sync
-    localStorage.setItem(ACTIVE_REPO_KEY, repo);
-    window.dispatchEvent(
-      new CustomEvent("codemind-active-repo-change", { detail: repo })
-    );
+    makeActive(repo);
 
     setLoading(true);
     setError(null);
@@ -140,20 +144,23 @@ export default function ArchitecturePage() {
     queueMicrotask(() => {
       setKnownRepos(readStoredRepos());
 
+      // ?repo= is used only if it is a valid id from the saved list (CM-081).
       const params = new URLSearchParams(window.location.search);
-      const urlRepo = params.get("repo");
-      const activeRepo = localStorage.getItem(ACTIVE_REPO_KEY);
+      const fromUrl = checkRepoId(params.get("repo"), savedRepoIds());
+      if (fromUrl.rejected) {
+        announce(fromUrl.rejected);
+        window.history.replaceState(null, "", "/architecture");
+      }
 
-      // Priority: URL param > localStorage active repo > null (show picker)
-      const targetRepo = urlRepo || activeRepo || null;
-      loadArchitecture(targetRepo);
+      // Priority: URL param > active repo > null (show picker)
+      loadArchitecture(fromUrl.id ?? readActiveRepo());
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Listen for repo changes from topbar dropdown ──
   useEffect(() => {
     const handleRepoChange = (e: Event) => {
-      const newRepo = (e as CustomEvent<string>).detail;
+      const newRepo = repoFromEvent(e);
       if (newRepo && newRepo !== currentRepoRef.current) {
         // Update URL without full navigation
         window.history.replaceState(

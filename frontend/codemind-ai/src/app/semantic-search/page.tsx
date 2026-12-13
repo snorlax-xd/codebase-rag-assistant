@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import AppShell from "@/components/layout/AppShell";
 import FileExplorer from "@/components/layout/FileExplorer";
 import type { ExplorerFile } from "@/lib/fileTree";
+import { readActiveRepo, repoFromEvent, setActiveRepo as makeActive } from "@/lib/repoId";
 import { Button } from "@/components/ui/button";
 import SystemIndicator from "@/components/ui/SystemIndicator";
 import { Card, GlassPanel } from "@/components/ui/card";
@@ -31,7 +32,6 @@ type StoredRepo = { name?: string; url?: string };
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const ACTIVE_REPO_KEY = "codemind_active_repo";
 const REPOS_KEY = "codemind_repos";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -48,12 +48,6 @@ function loadStoredRepos(): StoredRepo[] {
   }
 }
 
-function setActiveRepo(repoName: string) {
-  localStorage.setItem(ACTIVE_REPO_KEY, repoName);
-  window.dispatchEvent(
-    new CustomEvent("codemind-active-repo-change", { detail: repoName })
-  );
-}
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
@@ -75,12 +69,12 @@ export default function SemanticSearchPage() {
   // ── Sync active repo on mount and on changes ──
   useEffect(() => {
     queueMicrotask(() => {
-      setActiveRepoState(localStorage.getItem(ACTIVE_REPO_KEY) || "");
+      setActiveRepoState(readActiveRepo() ?? "");
       setRepos(loadStoredRepos());
     });
 
     const handleRepoChange = (e: Event) => {
-      const newRepo = (e as CustomEvent<string>).detail;
+      const newRepo = repoFromEvent(e) ?? "";
       setActiveRepoState(newRepo);
       setRepos(loadStoredRepos());
       // Clear results when switching repos
@@ -96,8 +90,8 @@ export default function SemanticSearchPage() {
   }, []);
 
   const switchRepo = (repoName: string) => {
-    setActiveRepo(repoName);
-    setActiveRepoState(repoName);
+    makeActive(repoName);
+    setActiveRepoState(readActiveRepo() ?? "");
     setRepoDropOpen(false);
     // Clear previous results
     setPreview(null);
@@ -113,7 +107,7 @@ export default function SemanticSearchPage() {
     setError(null);
     setSearched(false);
     try {
-      const repo = localStorage.getItem(ACTIVE_REPO_KEY);
+      const repo = readActiveRepo();
       const data = await searchCode(q.trim(), repo);
       setResults(data.results ?? []);
       setSearched(true);

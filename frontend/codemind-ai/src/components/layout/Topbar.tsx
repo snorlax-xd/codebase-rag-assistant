@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { APP_NAME } from "@/lib/constants/navigation";
 import { scanRepo, type ScannedFile } from "@/lib/api/client";
 import { relativeRepoPath } from "@/lib/fileTree";
+import { readActiveRepo, setActiveRepo as makeActive } from "@/lib/repoId";
 import { easePremium } from "@/lib/motion/presets";
 import { cn } from "@/lib/utils/cn";
 
@@ -38,7 +39,6 @@ type StoredRepo = {
   url?: string;
 };
 
-const ACTIVE_REPO_KEY = "codemind_active_repo";
 const REPOS_KEY = "codemind_repos";
 const MENU_FILE_LIMIT = 8;
 
@@ -62,12 +62,6 @@ function loadStoredRepos(): StoredRepo[] {
   }
 }
 
-export function setStoredActiveRepo(repoName: string) {
-  localStorage.setItem(ACTIVE_REPO_KEY, repoName);
-  window.dispatchEvent(
-    new CustomEvent("codemind-active-repo-change", { detail: repoName })
-  );
-}
 
 export default function Topbar({
   title,
@@ -89,8 +83,7 @@ export default function Topbar({
   // ── Sync active repo from localStorage and listen for changes ──
   useEffect(() => {
     const syncActiveRepo = () => {
-      const stored = localStorage.getItem(ACTIVE_REPO_KEY);
-      setActiveRepo(stored || null);
+      setActiveRepo(readActiveRepo());
       setRepos(loadStoredRepos());
     };
 
@@ -108,7 +101,7 @@ export default function Topbar({
   // ── Fetch files for the active repo when dropdown opens ──
   useEffect(() => {
     if (!repoMenuOpen) return;
-    const currentRepo = localStorage.getItem(ACTIVE_REPO_KEY);
+    const currentRepo = readActiveRepo();
     if (!currentRepo) return;
 
     (async () => {
@@ -128,8 +121,8 @@ export default function Topbar({
 
   // ── Selecting a repo: ONLY updates active repo, does NOT navigate ──
   const handleRepoSelect = (repoName: string) => {
-    setStoredActiveRepo(repoName);
-    setActiveRepo(repoName);
+    makeActive(repoName);
+    setActiveRepo(readActiveRepo());
     setFilesMenu({ status: "idle" }); // reloads for the new repo next time the menu opens
     setRepoMenuOpen(false);
   };

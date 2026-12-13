@@ -13,6 +13,7 @@ import {
 
 import { scanRepo } from "@/lib/api/client";
 import { buildTree, type ExplorerFile, type FileNode } from "@/lib/fileTree";
+import { readActiveRepo, repoFromEvent } from "@/lib/repoId";
 import { cn } from "@/lib/utils/cn";
 
 type FileExplorerProps = {
@@ -22,7 +23,6 @@ type FileExplorerProps = {
   className?: string;
 };
 
-const ACTIVE_REPO_KEY = "codemind_active_repo";
 
 function TreeNode({
   node,
@@ -90,9 +90,9 @@ export default function FileExplorer({ onSelect, headerAction, className }: File
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const sync = () => setRepoName(localStorage.getItem(ACTIVE_REPO_KEY) || null);
+    const sync = () => setRepoName(readActiveRepo());
     queueMicrotask(sync);
-    const onChange = (e: Event) => setRepoName((e as CustomEvent<string>).detail || null);
+    const onChange = (e: Event) => setRepoName(repoFromEvent(e));
     window.addEventListener("codemind-active-repo-change", onChange);
     window.addEventListener("storage", sync);
     return () => {

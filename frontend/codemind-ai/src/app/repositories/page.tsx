@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { cloneRepo, getIndexStatus, indexRepo } from "@/lib/api/client";
 import { INDEX_POLL_MS, repoViewFromStatus } from "@/lib/indexing";
+import { isValidRepoId } from "@/lib/repoId";
 
 type RepoStatus = "synced" | "indexing" | "error" | "cloning";
 
@@ -60,14 +61,9 @@ function isStoredRepo(value: unknown): value is StoredRepo {
   );
 }
 
-function getRepoNameFromUrl(url: string): string | null {
-  const trimmed = url.trim().replace(/\/+$/, "");
-  const lastSegment = trimmed.split("/").pop();
-  const repoName = lastSegment?.replace(/\.git$/i, "").trim();
-  return repoName || null;
-}
-
 function setActiveRepo(repoName: string) {
+  // The saved list may not include a brand-new repo yet, so only the id itself is checked here.
+  if (!isValidRepoId(repoName)) return;
   try {
     localStorage.setItem(ACTIVE_REPO_KEY, repoName);
     window.dispatchEvent(new CustomEvent("codemind-active-repo-change", { detail: repoName }));
@@ -236,26 +232,19 @@ export default function RepositoriesPage() {
       return;
     }
 
-    const repoName = getRepoNameFromUrl(url);
-    if (!repoName) {
-      setUrlError("Could not determine the repository name from this URL.");
-      return;
-    }
-
     setUrlError(null);
     setModalStep("cloning");
     setModalError(null);
 
+    // The backend decides the repository id (owner__repo); the browser never guesses it (CM-006).
+    let repoName: string;
     try {
-      await cloneRepo(url);
+      repoName = (await cloneRepo(url)).repo_id;
+      if (!isValidRepoId(repoName)) throw new Error("The backend returned an invalid repository id.");
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Clone failed";
-
-      if (!msg.toLowerCase().includes("already_exists")) {
-        setModalStep("error");
-        setModalError(`Clone failed: ${msg}`);
-        return;
-      }
+      setModalStep("error");
+      setModalError(`Clone failed: ${err instanceof Error ? err.message : "unknown error"}`);
+      return;
     }
 
     setModalStep("indexing");

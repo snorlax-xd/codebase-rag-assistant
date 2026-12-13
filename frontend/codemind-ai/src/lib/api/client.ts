@@ -61,7 +61,9 @@ export async function searchCode(query: string, repoName?: string | null) {
   return res.json();
 }
 
-export async function cloneRepo(repoUrl: string) {
+export type CloneResult = { status: "cloned" | "already_exists"; repo_id: string };
+
+export async function cloneRepo(repoUrl: string): Promise<CloneResult> {
   const res = await fetch(
     `${BASE_URL}/clone-repo?repo_url=${encodeURIComponent(repoUrl)}`,
     { method: "POST" }

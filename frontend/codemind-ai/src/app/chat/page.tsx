@@ -24,6 +24,14 @@ import SystemIndicator from "@/components/ui/SystemIndicator";
 import { Card, GlassPanel } from "@/components/ui/card";
 import { askQuestion, scanRepo, type ScannedFile } from "@/lib/api/client";
 import { summarizeRepoFiles } from "@/lib/repoSummary";
+import {
+  announce,
+  checkRepoId,
+  readActiveRepo,
+  repoFromEvent,
+  savedRepoIds,
+  setActiveRepo as makeActive,
+} from "@/lib/repoId";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -47,7 +55,6 @@ type Message = {
 
 const HISTORY_KEY = "codemind_chat_history";
 const SESSION_KEY = "codemind_current_session_id";
-const ACTIVE_REPO_KEY = "codemind_active_repo";
 const ASK_TIMEOUT_MS = 45000;
 
 // ── Session helpers ───────────────────────────────────────────────────────────
@@ -358,7 +365,7 @@ export default function ChatPage() {
     abortRef.current = false;
 
     const init = () => {
-      const storedRepo = localStorage.getItem(ACTIVE_REPO_KEY) || "";
+      const storedRepo = readActiveRepo() ?? "";
       setActiveRepo(storedRepo);
       if (storedRepo) loadRepoData(storedRepo);
 
@@ -380,10 +387,12 @@ export default function ChatPage() {
           if (session?.messages?.length) {
             setSessionId(activeSessionId);
             setMessages(session.messages);
-            if (session.repo) {
-              localStorage.setItem(ACTIVE_REPO_KEY, session.repo);
-              setActiveRepo(session.repo);
-              loadRepoData(session.repo);
+            const sessionRepo = checkRepoId(session.repo, savedRepoIds());
+            if (sessionRepo.rejected) announce(sessionRepo.rejected);
+            if (sessionRepo.id) {
+              makeActive(sessionRepo.id);
+              setActiveRepo(sessionRepo.id);
+              loadRepoData(sessionRepo.id);
             }
             return; // Don't generate a new session — we're restoring
           }
@@ -401,7 +410,7 @@ export default function ChatPage() {
     queueMicrotask(init);
 
     const syncRepo = (e: Event) => {
-      const newRepo = (e as CustomEvent<string>).detail;
+      const newRepo = repoFromEvent(e) ?? "";
       setActiveRepo(newRepo);
       loadRepoData(newRepo);
     };
@@ -461,7 +470,7 @@ export default function ChatPage() {
     try {
       const controller = new AbortController();
       timeout = setTimeout(() => controller.abort(), ASK_TIMEOUT_MS);
-      const repoName = localStorage.getItem(ACTIVE_REPO_KEY);
+      const repoName = readActiveRepo();
       const data = await askQuestion(userText, repoName, controller.signal);
 
       if (abortRef.current) return;
