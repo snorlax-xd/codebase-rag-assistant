@@ -67,3 +67,27 @@ Fixed: CM-001, CM-006, CM-053, CM-078, CM-081. CM-005 fixed (clone timeout + siz
 - Browser: Files preview of `config.yml` shows `password: [REDACTED-SECRET]`; `.env` is not listed; Architecture edges `main.py → helpers.py`, `app.ts → util.ts` from backend imports; Chat panel and Topbar menu use the listing.
 - Logs (fresh log, index + search + repo-file, dummy key): 0 logging errors; the key, `key=`, the fixture secrets and fixture code lines appear 0 times; app line seen: `WARNING app.index: Indexing demo__local stopped: Gemini rejected the API key`.
 - Prompt-injection resistance of the model itself is **untested** (needs a real key; only the prompt structure is asserted).
+
+## Batch A3 — cross-site and local exposure (CM-074, CM-073, CM-052, CM-044, CM-002, CM-003, CM-004, CM-010)
+
+### What changed
+| Commit | Issues | Change |
+|---|---|---|
+| `5660b4b` | CM-074 | Every route except OPTIONS: foreign/null `Origin` → 403; `Sec-Fetch-Site: cross-site` without an Origin (img/form/navigation) → 403; cross-site from the app's own origins (127.0.0.1:3000 → localhost:8000) passes. Host allow-list (DNS rebinding) unchanged. |
+| `7dd5f49` | CM-052, CM-073 | `start-all.ps1` generates a 256-bit Qdrant API key once in `C:\cm-local\qdrant-api-key.txt` (ACL: current user only; never in the repo, never printed), starts Qdrant with `QDRANT__SERVICE__API_KEY`, passes `QDRANT_API_KEY` to the backend; the client uses it with explicit `https=False` (qdrant-client otherwise switches to https when a key is set, `qdrant_remote.py:71`). |
+| `3e33abd` | CM-044 | `/docs`, `/redoc`, `/openapi.json` off unless `ENABLE_DOCS=1`. |
+| `ae0da73` | CM-002 | `/create-collection` removed; `/delete-collection` needs `X-Admin-Token` == `ADMIN_TOKEN` (constant-time compare; unset → always 403). |
+| `6e32ecf` | CM-010 | `/ask` and `/search` need `repo_name` unless `all_repos=true` (400 otherwise; invalid id 400); the UI always sends the active repo and refuses to ask without one. |
+| `53865c0` | CM-004 | In-process limits: `/ask` and `/search` 2 concurrent + 30/min, `/clone-repo` 1 + 10/min (configurable, 0 disables) → 429 with Retry-After; one indexing job at a time across all repositories (409). |
+| `183bdb9` | CM-003 | No authentication accepted as a documented risk (decision D1, 2026-12-13); security model in `docs/RUN_LOCALLY.md`. |
+
+### Tests
+New: `test_14_cross_site.py` (29), `test_15_qdrant_key.py` (4), `test_16_api_surface.py` (18), `test_17_limits.py` (8); `test_07` GET/HEAD-with-foreign-Origin case inverted. Suite **313 passed, 2 xfailed**; frontend 30 pass, tsc clean.
+
+### Live checks (`audit/adversarial-after-A3.txt`)
+- Cross-site GET of `/repo-files` with a foreign Origin → 403 "Cross-origin request rejected"; `/search` with `Sec-Fetch-Site: cross-site` → 403; img-style request (no Origin) → 403; same-origin → 200.
+- `/docs`, `/openapi.json` → 404; `/create-collection` → 404; `/search` without `repo_name` → 400.
+- 32 rapid `/search` calls: 30 reach the route (502, dummy key), then 429.
+- Qdrant: `/collections` 401 without key, with a wrong key and with `Host: evil.example`; 200 with the key; `/healthz` 200; backend `/collection-info` 200 over http.
+- Browser: Architecture, Files (listing + preview) and Chat all work; every UI request to the backend returned 200 (`/ask` 502 = dummy key, shown as "Gemini API key rejected…").
+- `DELETE /delete-collection` was not sent to the live stack (standing rule: no destructive requests to the real Qdrant); its admin-token behaviour is covered by `test_16` against the mocked Qdrant.
