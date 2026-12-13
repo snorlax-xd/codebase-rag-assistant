@@ -39,7 +39,12 @@ SUPPORTED_EXTENSIONS = {
 }
 
 
-def scan_repository(repo_path: str):
+def scan_repository(repo_path: str, display_root: str | None = None):
+    """Scan a repository directory.
+
+    `path` in each result is `display_root/<relative path>` when display_root is given,
+    so absolute server paths never reach clients or stored payloads.
+    """
 
     scanned_files = []
 
@@ -57,11 +62,15 @@ def scan_repository(repo_path: str):
             if file_extension in SUPPORTED_EXTENSIONS:
 
                 full_path = os.path.join(root, file)
+                shown_path = (
+                    os.path.join(display_root, os.path.relpath(full_path, repo_path))
+                    if display_root else full_path
+                )
 
                 file_data = {
                     "file_name": file,
                     "language": SUPPORTED_EXTENSIONS[file_extension],
-                    "path": full_path
+                    "path": shown_path
                 }
 
                 try:

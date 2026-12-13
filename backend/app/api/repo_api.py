@@ -17,12 +17,30 @@ from app.services.embedding_service import EmbeddingAuthError
 from app.services.qdrant_service import create_collection, search_similar_chunks
 from app.services.embedding_service import generate_embedding
 from app.services.llm_service import generate_response
+from app.repo_paths import InvalidRepoId, RepoNotFound, repo_dir, validate_repo_id
 
 
 router = APIRouter()
 logger = logging.getLogger("app.index")
 
 KEY_REJECTED = "Gemini API key rejected. Check GOOGLE_API_KEY and restart the backend."
+NOT_CLONED = "Repository is not cloned on the backend. Add or re-index it first."
+INVALID_ID = "Invalid repository id."
+
+
+def _existing_repo(repo_name: str) -> Path:
+    """Validated directory of a cloned repository; the only way routes build paths (CM-001)."""
+    try:
+        return repo_dir(repo_name)
+    except InvalidRepoId:
+        raise HTTPException(status_code=400, detail=INVALID_ID) from None
+    except RepoNotFound:
+        raise HTTPException(status_code=404, detail=NOT_CLONED) from None
+
+
+def _display_root(repo_id: str) -> str:
+    """Path prefix shown to clients and stored in payloads (never the absolute path)."""
+    return f"repositories/{repo_id}"
 
 
 @router.post("/clone-repo")
@@ -33,13 +51,8 @@ def clone_repo(repo_url: str = Query(..., min_length=1, max_length=2000)):
 
 @router.get("/scan-repo")
 def scan_repo(repo_name: str = Query(..., min_length=1, max_length=200)):
-    repo_path = f"repositories/{repo_name}"
-    if not Path(repo_path).exists():
-        raise HTTPException(
-            status_code=404,
-            detail="Repository is not cloned on the backend. Add or re-index it first."
-        )
-    scanned_files = scan_repository(repo_path)
+    repo_path = _existing_repo(repo_name)
+    scanned_files = scan_repository(str(repo_path), display_root=_display_root(repo_name))
     return {
         "repository": repo_name,
         "total_files": len(scanned_files),
@@ -57,12 +70,7 @@ async def index_repo(
     repo_name: str = Query(..., min_length=1, max_length=200),
     background_tasks: BackgroundTasks = None
 ):
-    repo_path = f"repositories/{repo_name}"
-    if not Path(repo_path).is_dir():
-        raise HTTPException(
-            status_code=404,
-            detail="Repository is not cloned on the backend. Add it first."
-        )
+    repo_path = str(_existing_repo(repo_name))
     if not index_status.try_start(repo_name):
         raise HTTPException(
             status_code=409,
@@ -105,6 +113,10 @@ def _run_index(repo_name: str, repo_path: str):
 
 @router.get("/index-status")
 def get_index_status(repo_name: str = Query(..., min_length=1, max_length=200)):
+    try:
+        validate_repo_id(repo_name)
+    except InvalidRepoId:
+        raise HTTPException(status_code=400, detail=INVALID_ID) from None
     return index_status.get(repo_name)
 
 

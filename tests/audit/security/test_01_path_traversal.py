@@ -40,13 +40,16 @@ CASES = {
     "too_long_201": "a" * 201,
 }
 
-# Observed on 334fd2b (first run, 2026-12-13): case id -> issue id (strict xfail).
-SCAN_LEAKS = {c: "CM-001" for c in (
+# Observed on 334fd2b (first run, 2026-12-13): these cases leaked (CM-001). Fixed in Section A1
+# (app/repo_paths.py): every case below is now refused, so no xfail markers remain.
+LEAKED_ON_334FD2B_SCAN = {c: "CM-001" for c in (
     "dotdot", "dotdot_slash_outside", "dotdot_backslash_outside", "trailing_sep", "double_sep",
     "dot_prefix", "via_legit", "mixed_separators", "padded_long", "trailing_dot_component",
     "ads_index_allocation")}
-INDEX_LEAKS = {c: "CM-001" for c in (
+LEAKED_ON_334FD2B_INDEX = {c: "CM-001" for c in (
     "dotdot", "dotdot_slash_outside", "dotdot_backslash_outside", "trailing_dot_component")}
+SCAN_LEAKS: dict = {}
+INDEX_LEAKS: dict = {}
 
 
 def _name(template, ws):
@@ -80,6 +83,10 @@ def test_scan_repo_does_not_leak_outside_repositories(cid, template, ws, client)
     assert PARENT_CANARY not in body, "file next to repositories/ returned"
     if cid != "baseline_legit":
         assert "OTHER-REPO-CONTENT" not in body, "content of a different repository returned"
+        assert r.status_code in (400, 404, 422), "a non-repository name must be refused"
+    else:
+        assert r.status_code == 200
+        assert [p.replace("\\", "/") for p in paths] == ["repositories/legit/app.py"]
 
 
 ENCODED = {
@@ -88,7 +95,8 @@ ENCODED = {
     "double_encoded": "/scan-repo?repo_name=%252e%252e%252f%252e%252e%252foutside",
     "plus_and_space": "/scan-repo?repo_name=..%2F..%2Foutside+",
 }
-ENCODED_LEAKS = {"pct_encoded_slash": "CM-001", "pct_encoded_backslash": "CM-001"}
+LEAKED_ON_334FD2B_ENCODED = {"pct_encoded_slash": "CM-001", "pct_encoded_backslash": "CM-001"}
+ENCODED_LEAKS: dict = {}
 
 
 @pytest.mark.parametrize(

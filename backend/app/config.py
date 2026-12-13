@@ -1,6 +1,5 @@
 import os
 from functools import lru_cache
-from pathlib import Path
 
 
 def _csv_env(name: str, default: str) -> list[str]:
@@ -32,55 +31,64 @@ def _float_env(name: str, default: float) -> float:
 
 
 class Settings:
-    app_name = os.getenv("APP_NAME", "Codebase RAG Backend")
-    repositories_path = Path(
-        os.getenv("REPOSITORIES_PATH", "repositories")
-    ).resolve()
-    cors_origins = _csv_env(
-        "CORS_ORIGINS",
-        "http://localhost:3000,https://codebase-rag-assistant.vercel.app",
-    )
-    cors_origin_regex = os.getenv(
-        "CORS_ORIGIN_REGEX",
-        r"https://.*\.vercel\.app",
-    )
+    """Backend settings, read from the environment when the object is created.
 
-    qdrant_host = os.getenv("QDRANT_HOST", "localhost")
-    qdrant_port = _int_env("QDRANT_PORT", 6333)
-    qdrant_collection = os.getenv("QDRANT_COLLECTION", "codebase_chunks")
-    embedding_dim = _int_env("EMBEDDING_DIM", 3072)
-    search_limit = _int_env("SEARCH_LIMIT", 5)
+    get_settings() caches one instance; tests call get_settings.cache_clear() after
+    changing environment variables.
+    """
 
-    google_api_key = os.getenv("GOOGLE_API_KEY")
-    embedding_model = os.getenv(
-        "GEMINI_EMBEDDING_MODEL",
-        "models/gemini-embedding-001",
-    )
-    generation_model = os.getenv("GEMINI_GENERATION_MODEL", "gemini-2.5-flash")
-    gemini_base_url = os.getenv(
-        "GEMINI_BASE_URL",
-        "https://generativelanguage.googleapis.com/v1beta",
-    )
-    embedding_timeout_seconds = _int_env("EMBEDDING_TIMEOUT_SECONDS", 60)
-    embedding_retry_attempts = _int_env("EMBEDDING_RETRY_ATTEMPTS", 5)
-    embedding_rate_limit_seconds = _float_env("EMBEDDING_RATE_LIMIT_SECONDS", 0)
-    max_embedding_chars = _int_env("MAX_EMBEDDING_CHARS", 8000)
-
-    max_context_chars = _int_env("MAX_CONTEXT_CHARS", 12000)
-    generation_max_retries = _int_env("GENERATION_MAX_RETRIES", 3)
-    generation_max_output_tokens = _int_env("GENERATION_MAX_OUTPUT_TOKENS", 1024)
-
-    max_text_file_bytes = _int_env("MAX_TEXT_FILE_BYTES", 250_000)
-    max_scan_files = _int_env("MAX_SCAN_FILES", 5000)
-    ignore_directories = set(
-        _csv_env(
-            "IGNORE_DIRECTORIES",
-            ".git,node_modules,__pycache__,venv,.venv,dist,build,.next,coverage",
+    def __init__(self) -> None:
+        self.app_name = os.getenv("APP_NAME", "Codebase RAG Backend")
+        # Resolved against the backend's working directory at use time (repo_paths).
+        self.repositories_path = os.getenv("REPOSITORIES_PATH", "repositories")
+        self.cors_origins = _csv_env(
+            "CORS_ORIGINS",
+            "http://localhost:3000,https://codebase-rag-assistant.vercel.app",
         )
-    )
+        self.cors_origin_regex = os.getenv(
+            "CORS_ORIGIN_REGEX",
+            r"https://.*\.vercel\.app",
+        )
 
-    clone_timeout_seconds = _int_env("GIT_CLONE_TIMEOUT_SECONDS", 120)
-    index_workers = _int_env("INDEX_WORKERS", 4)
+        self.qdrant_host = os.getenv("QDRANT_HOST", "localhost")
+        self.qdrant_port = _int_env("QDRANT_PORT", 6333)
+        self.qdrant_collection = os.getenv("QDRANT_COLLECTION", "codebase_chunks")
+        self.embedding_dim = _int_env("EMBEDDING_DIM", 3072)
+        self.search_limit = _int_env("SEARCH_LIMIT", 5)
+
+        self.google_api_key = os.getenv("GOOGLE_API_KEY")
+        self.embedding_model = os.getenv(
+            "GEMINI_EMBEDDING_MODEL",
+            "models/gemini-embedding-001",
+        )
+        self.generation_model = os.getenv("GEMINI_GENERATION_MODEL", "gemini-2.5-flash")
+        self.gemini_base_url = os.getenv(
+            "GEMINI_BASE_URL",
+            "https://generativelanguage.googleapis.com/v1beta",
+        )
+        self.embedding_timeout_seconds = _int_env("EMBEDDING_TIMEOUT_SECONDS", 60)
+        self.embedding_retry_attempts = _int_env("EMBEDDING_RETRY_ATTEMPTS", 5)
+        self.embedding_rate_limit_seconds = _float_env("EMBEDDING_RATE_LIMIT_SECONDS", 0)
+        self.max_embedding_chars = _int_env("MAX_EMBEDDING_CHARS", 8000)
+
+        self.max_context_chars = _int_env("MAX_CONTEXT_CHARS", 12000)
+        self.generation_max_retries = _int_env("GENERATION_MAX_RETRIES", 3)
+        self.generation_max_output_tokens = _int_env("GENERATION_MAX_OUTPUT_TOKENS", 1024)
+
+        # Repository limits (CM-005): enforced on clone and on every scan.
+        self.max_text_file_bytes = _int_env("MAX_TEXT_FILE_BYTES", 250_000)
+        self.max_scan_files = _int_env("MAX_SCAN_FILES", 5000)
+        self.max_repo_bytes = _int_env("MAX_REPO_BYTES", 50_000_000)
+        self.max_scan_depth = _int_env("MAX_SCAN_DEPTH", 20)
+        self.ignore_directories = set(
+            _csv_env(
+                "IGNORE_DIRECTORIES",
+                ".git,node_modules,__pycache__,venv,.venv,dist,build,.next,coverage",
+            )
+        )
+
+        self.clone_timeout_seconds = _int_env("GIT_CLONE_TIMEOUT_SECONDS", 120)
+        self.index_workers = _int_env("INDEX_WORKERS", 4)
 
 
 @lru_cache

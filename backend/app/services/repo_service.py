@@ -115,7 +115,7 @@ def index_repository(repo_path: str, on_progress=None):
     repo_name = os.path.basename(os.path.normpath(repo_path))
     # A fresh Qdrant has no collection; without it every upsert fails (CM-025).
     create_collection()
-    scanned_files = scan_repository(repo_path)
+    scanned_files = scan_repository(repo_path, display_root=f"repositories/{repo_name}")
 
     indexed_count = 0
     skipped_count = 0

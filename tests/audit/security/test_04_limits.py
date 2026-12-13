@@ -22,7 +22,7 @@ def test_code_clone_call_has_no_timeout_or_size_limit():
     assert "filter" not in call and "max" not in call.lower()
 
 
-def test_config_limits_exist_but_are_unused():
+def test_config_limits_exist_and_are_read_through_get_settings():
     cfg = (BACKEND / "app" / "config.py").read_text(encoding="utf-8")
     users = []
     for root, _, files in os.walk(BACKEND / "app"):
@@ -34,7 +34,9 @@ def test_config_limits_exist_but_are_unused():
     # e.g. `max_scan_files = _int_env("MAX_SCAN_FILES", 5000)` (config.py:74, :82)
     names = re.findall(r'_int_env\("((?:GIT_CLONE_TIMEOUT_SECONDS|MAX_SCAN_FILES))",\s*([\d_]+)\)', cfg)
     evidence("config-limits", defined_in_config_py=names, referenced_by=users)
-    assert names and users == []
+    # On 334fd2b nothing imported config.py (CM-015). Since Section A1 the repository
+    # helpers read their limits through get_settings(); behaviour is asserted elsewhere.
+    assert names and users
 
 
 @pytest.mark.xfail(reason="CM-005 confirmed on 334fd2b: no file-count cap in scan_repository", strict=True)
