@@ -5,7 +5,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 
 from app.services.file_service import scan_repository
-from app.services.embedding_service import generate_embedding
+from app.services.embedding_service import EmbeddingAuthError, generate_embedding
 from app.services.qdrant_service import (
     create_collection,
     store_embedding,
@@ -104,7 +104,13 @@ def split_text(text, max_chars=2000):
     return chunks if chunks else [text]
 
 
-def index_repository(repo_path: str):
+def index_repository(repo_path: str, on_progress=None):
+    """Embed and store every chunk of a cloned repo.
+
+    on_progress(**counts) is called after the scan and after each file with
+    total_files, processed_files, indexed_chunks, skipped_chunks (CM-013).
+    A rejected Gemini key raises EmbeddingAuthError at the first chunk (CM-085).
+    """
 
     repo_name = os.path.basename(os.path.normpath(repo_path))
     # A fresh Qdrant has no collection; without it every upsert fails (CM-025).
@@ -113,8 +119,21 @@ def index_repository(repo_path: str):
 
     indexed_count = 0
     skipped_count = 0
+    last_error = None
+    total_files = len(scanned_files)
 
-    for file_data in scanned_files:
+    def report(processed_files):
+        if on_progress:
+            on_progress(
+                total_files=total_files,
+                processed_files=processed_files,
+                indexed_chunks=indexed_count,
+                skipped_chunks=skipped_count,
+            )
+
+    report(0)
+
+    for file_index, file_data in enumerate(scanned_files, start=1):
 
         parsed_data = file_data.get("parsed", {})
 
@@ -156,7 +175,12 @@ def index_repository(repo_path: str):
                         f"from {file_data['file_name']}"
                     )
 
+                except EmbeddingAuthError:
+                    raise
+
                 except Exception as e:
+
+                    last_error = str(e)
 
                     print(
                         f"Skipping chunk from "
@@ -166,10 +190,14 @@ def index_repository(repo_path: str):
                     skipped_count += 1
                     continue
 
+        report(file_index)
+
     return {
         "status": "indexed",
+        "total_files": total_files,
         "indexed_chunks": indexed_count,
-        "skipped_chunks": skipped_count
+        "skipped_chunks": skipped_count,
+        "last_error": last_error
     }
 
 

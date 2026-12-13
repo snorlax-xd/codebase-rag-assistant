@@ -12,6 +12,16 @@ EMBEDDING_MODEL = "models/gemini-embedding-001"
 BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 
 
+class EmbeddingAuthError(Exception):
+    """Gemini rejected the API key: retrying or embedding more chunks cannot succeed (CM-085)."""
+
+
+def _is_key_rejection(status_code: int, body: str) -> bool:
+    if status_code in (401, 403):
+        return True
+    return status_code == 400 and ("API_KEY_INVALID" in body or "API key not valid" in body)
+
+
 def generate_embedding(text: str):
 
     if not GEMINI_API_KEY:
@@ -104,6 +114,11 @@ def generate_embedding(text: str):
                 continue
 
             # PERMANENT ERRORS
+            if _is_key_rejection(response.status_code, response.text):
+                raise EmbeddingAuthError(
+                    f"Gemini API key rejected (HTTP {response.status_code})"
+                )
+
             raise Exception(
                 f"Gemini API Error "
                 f"{response.status_code}: "

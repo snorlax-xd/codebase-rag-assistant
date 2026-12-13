@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, BackgroundTasks, Query
 from fastapi import HTTPException
 from pathlib import Path
@@ -10,12 +12,17 @@ from app.services.repo_service import (
     executor
 )
 from app.services.file_service import scan_repository
+from app.services import index_status
+from app.services.embedding_service import EmbeddingAuthError
 from app.services.qdrant_service import create_collection, search_similar_chunks
 from app.services.embedding_service import generate_embedding
 from app.services.llm_service import generate_response
 
 
 router = APIRouter()
+logger = logging.getLogger("app.index")
+
+KEY_REJECTED = "Gemini API key rejected. Check GOOGLE_API_KEY and restart the backend."
 
 
 @router.post("/clone-repo")
@@ -56,7 +63,12 @@ async def index_repo(
             status_code=404,
             detail="Repository is not cloned on the backend. Add it first."
         )
-    background_tasks.add_task(index_repository, repo_path)
+    if not index_status.try_start(repo_name):
+        raise HTTPException(
+            status_code=409,
+            detail="Indexing is already running for this repository."
+        )
+    background_tasks.add_task(_run_index, repo_name, repo_path)
     return {
         "status": "indexing_started",
         "repo": repo_name,
@@ -64,12 +76,47 @@ async def index_repo(
     }
 
 
+def _run_index(repo_name: str, repo_path: str):
+    """Background index run; records progress and the outcome in index_status (CM-013)."""
+    index_status.update(repo_name, state="running")
+    try:
+        result = index_repository(
+            repo_path,
+            on_progress=lambda **counts: index_status.update(repo_name, **counts),
+        )
+    except EmbeddingAuthError:
+        index_status.update(repo_name, state="failed", error=KEY_REJECTED)
+        return
+    except Exception as error:
+        logger.exception("Indexing %s failed", repo_name)
+        index_status.update(repo_name, state="failed", error=f"Indexing failed: {error}")
+        return
+
+    indexed, skipped = result["indexed_chunks"], result["skipped_chunks"]
+    if indexed == 0 and skipped > 0:
+        index_status.update(
+            repo_name, state="failed",
+            error=f"No chunk could be embedded or stored. Last error: {result['last_error']}")
+    elif indexed == 0:
+        index_status.update(repo_name, state="done", error="No indexable code found in this repository.")
+    else:
+        index_status.update(repo_name, state="done", error=None)
+
+
+@router.get("/index-status")
+def get_index_status(repo_name: str = Query(..., min_length=1, max_length=200)):
+    return index_status.get(repo_name)
+
+
 @router.get("/search")
 def search_code(
     query: str = Query(..., min_length=1, max_length=2000),
     repo_name: str | None = Query(None, min_length=1, max_length=200)
 ):
-    results = search_repository(query, repo_name=repo_name)
+    try:
+        results = search_repository(query, repo_name=repo_name)
+    except EmbeddingAuthError:
+        raise HTTPException(status_code=502, detail=KEY_REJECTED)
     return {
         "query": query,
         "repo_name": repo_name,
@@ -113,7 +160,10 @@ async def ask_question(
     repo_name: str | None = Query(None, min_length=1, max_length=200)
 ):
     loop = asyncio.get_event_loop()
-    result = await loop.run_in_executor(executor, _ask_sync, query, repo_name)
+    try:
+        result = await loop.run_in_executor(executor, _ask_sync, query, repo_name)
+    except EmbeddingAuthError:
+        raise HTTPException(status_code=502, detail=KEY_REJECTED)
     return result
 
 
