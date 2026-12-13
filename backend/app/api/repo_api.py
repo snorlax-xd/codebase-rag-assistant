@@ -1,7 +1,8 @@
+import hmac
 import logging
 import os
 
-from fastapi import APIRouter, BackgroundTasks, Query
+from fastapi import APIRouter, BackgroundTasks, Header, Query
 from fastapi import HTTPException
 from pathlib import Path
 import asyncio
@@ -18,7 +19,7 @@ from app.services.imports import extract_imports
 from app.services.secret_filter import IGNORED_DIRECTORIES, redact_secrets, sensitive_reason
 from app.services import index_status
 from app.services.embedding_service import EmbeddingAuthError
-from app.services.qdrant_service import create_collection, search_similar_chunks
+from app.services.qdrant_service import search_similar_chunks
 from app.services.embedding_service import generate_embedding
 from app.services.llm_service import generate_response
 from app.errors import new_error_id
@@ -108,11 +109,6 @@ def repo_file(
         raise HTTPException(status_code=415, detail="File is not UTF-8 text.") from None
     content, _ = redact_secrets(content)
     return {"path": rel, "language": SUPPORTED_EXTENSIONS[extension], "size": size, "content": content}
-
-
-@router.post("/create-collection")
-def create_qdrant_collection():
-    return create_collection()
 
 
 @router.post("/index-repo")
@@ -248,7 +244,12 @@ async def ask_question(
 
 
 @router.delete("/delete-collection")
-def delete_collection():
+def delete_collection(x_admin_token: str | None = Header(default=None)):
+    """Drop every indexed chunk. Requires X-Admin-Token == ADMIN_TOKEN (CM-002); refused
+    when ADMIN_TOKEN is not set. /create-collection was removed: indexing creates it."""
+    expected = os.getenv("ADMIN_TOKEN") or ""
+    if not expected or not x_admin_token or not hmac.compare_digest(x_admin_token.encode(), expected.encode()):
+        raise HTTPException(status_code=403, detail="Admin token required.")
     from app.services.qdrant_service import client, COLLECTION_NAME
     client.delete_collection(COLLECTION_NAME)
     return {"status": "deleted", "collection": COLLECTION_NAME}

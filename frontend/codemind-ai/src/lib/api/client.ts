@@ -112,13 +112,6 @@ export async function getRepoFile(repoName: string, relativePath: string): Promi
   return res.json() as Promise<RepoFile>;
 }
 
-export async function createCollection() {
-  const res = await fetch(`${BASE_URL}/create-collection`, {
-    method: "POST",
-  });
-  if (!res.ok) throw await errorFromResponse(res);
-  return res.json();
-}
 
 export async function getIndexStatus(repoName: string): Promise<IndexStatus> {
   const res = await fetch(`${BASE_URL}/index-status?repo_name=${encodeURIComponent(repoName)}`);
