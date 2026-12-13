@@ -6,6 +6,13 @@ Phase: 0 — Audit, security & stabilization only (no rebrand, redesign, new fea
 **Step 5 — Issue register + static analysis: COMPLETE.** Waiting for instruction to begin Step 6.
 Base ref used: `main` @ `334fd2b` (per 03b recommendation; user referred to it as the "agreed base ref").
 
+## Decisions
+Recorded 2026-12-13 from the user.
+1. **Scope: localhost-only, single user.** The project will not be deployed anywhere for now; all Vercel/Railway/Docker work is out of scope.
+2. **Audit base is `main`** (app code at commit `334fd2b`). Fixes from `feature-next-phase` and the reverted commit `fd7b1a9` are ported one at a time with tests, never merged wholesale.
+3. **Threat model:** only the user's own machine reaches the app. Still defend against: malicious repository content (path traversal, symlinks, prompt injection, huge repos); cross-site requests from the user's browser to localhost (CSRF, DNS rebinding); secret leakage (API key in URLs/logs); vulnerable dependencies. Severities in `audit/ISSUES.md` are to be re-rated under this model later.
+4. The user's old Desktop folder "Codebase RAG Assistant" is parked; do not touch it.
+
 ## Baseline (recorded 2026-12-12T23:18Z)
 - Repo: `snorlax-xd/codebase-rag-assistant`, working dir `/home/user/codebase-rag-assistant`
 - Branch at start: `claude/quirky-pasteur-cn2qr7`
@@ -46,9 +53,10 @@ Base ref used: `main` @ `334fd2b` (per 03b recommendation; user referred to it a
 - Docker image builds (backend + frontend) UNVERIFIED: build containers have no egress in this sandbox (`deb.debian.org` unresolvable, npm registry unreachable).
 
 ## Pending user actions
-- [ ] **User to run `docker compose up --build` on their own machine** and share the result (exit status + errors). Expected from static analysis/baseline: backend exits at import unless `GOOGLE_API_KEY` is supplied; frontend image may fail if a local `node_modules` exists (misplaced `.dockerignore`). Record outcome in `03_BASELINE.md` rows 21–22.
-- [ ] Confirm which branch/commit is deployed on Railway and Vercel (dashboards show the commit SHA; or check whether the backend's public `/openapi.json` lists `/index-status` → indicates `feature-next-phase`). If it is `feature-next-phase`, production chat is returning 500s.
-- [ ] Decide audit target (recommendation in `03b_BRANCH_DELTA.md` §3: `main` + selective ports).
+- [ ] Local Windows run (PowerShell 5.1, no Docker) is being done by the user in a separate local session on branch `audit/local-setup` → expected output `audit/03c_LOCAL_BASELINE.md`, `audit/local/`.
+- [~] *Superseded by Decision 1 (no Docker):* ~~User to run `docker compose up --build` on their own machine~~ and share the result (exit status + errors). Expected from static analysis/baseline: backend exits at import unless `GOOGLE_API_KEY` is supplied; frontend image may fail if a local `node_modules` exists (misplaced `.dockerignore`). Record outcome in `03_BASELINE.md` rows 21–22.
+- [~] *Superseded by Decision 1 (not deployed):* ~~Confirm which branch/commit is deployed on Railway and Vercel~~ (dashboards show the commit SHA; or check whether the backend's public `/openapi.json` lists `/index-status` → indicates `feature-next-phase`). If it is `feature-next-phase`, production chat is returning 500s.
+- [x] Decide audit target → Decision 2 (`main` + selective ports).
 - Static-analysis limits: semgrep registry packs blocked (`semgrep.dev` 403) → used github.com/semgrep/semgrep-rules @ `8eb1ac1`; advisory reachability not assessed; no taint/inter-file analysis.
 - Not yet exercised (need GitHub egress / mocked Gemini): `/clone-repo`, `/index-repo`, `/search`, `/ask`. Remaining runtime checks queued: symlinks in clones, odd clone URLs (`..`, query strings), Monaco language IDs.
 
