@@ -50,4 +50,3 @@ export const PRIMARY_NAV: NavItem[] = [
   },
 ];
 
-export const DEFAULT_REPO = "main-repo";

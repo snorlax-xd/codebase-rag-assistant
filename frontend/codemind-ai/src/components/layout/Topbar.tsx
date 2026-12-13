@@ -12,11 +12,13 @@ import {
   Terminal,
   Zap,
 } from "lucide-react";
-import { usePathname } from "next/navigation";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
-import { APP_NAME, DEFAULT_REPO } from "@/lib/constants/navigation";
+import { APP_NAME } from "@/lib/constants/navigation";
 import { scanRepo, type ScannedFile } from "@/lib/api/client";
+import { relativeRepoPath } from "@/lib/fileTree";
 import { easePremium } from "@/lib/motion/presets";
 import { cn } from "@/lib/utils/cn";
 
@@ -38,6 +40,12 @@ type StoredRepo = {
 
 const ACTIVE_REPO_KEY = "codemind_active_repo";
 const REPOS_KEY = "codemind_repos";
+const MENU_FILE_LIMIT = 8;
+
+type FilesMenu =
+  | { status: "idle" | "loading" }
+  | { status: "error"; message: string }
+  | { status: "ready"; files: ScannedFile[]; total: number };
 
 function loadStoredRepos(): StoredRepo[] {
   try {
@@ -72,16 +80,17 @@ export default function Topbar({
   onMenuClick,
 }: TopbarProps) {
   const pathname = usePathname();
-  const [activeRepo, setActiveRepo] = useState(DEFAULT_REPO);
+  const router = useRouter();
+  const [activeRepo, setActiveRepo] = useState<string | null>(null);
   const [repoMenuOpen, setRepoMenuOpen] = useState(false);
   const [repos, setRepos] = useState<StoredRepo[]>([]);
-  const [repoFiles, setRepoFiles] = useState<ScannedFile[]>([]);
+  const [filesMenu, setFilesMenu] = useState<FilesMenu>({ status: "idle" });
 
   // ── Sync active repo from localStorage and listen for changes ──
   useEffect(() => {
     const syncActiveRepo = () => {
       const stored = localStorage.getItem(ACTIVE_REPO_KEY);
-      setActiveRepo(stored || DEFAULT_REPO);
+      setActiveRepo(stored || null);
       setRepos(loadStoredRepos());
     };
 
@@ -100,14 +109,19 @@ export default function Topbar({
   useEffect(() => {
     if (!repoMenuOpen) return;
     const currentRepo = localStorage.getItem(ACTIVE_REPO_KEY);
-    if (!currentRepo || currentRepo === DEFAULT_REPO) return;
+    if (!currentRepo) return;
 
     (async () => {
+      setFilesMenu({ status: "loading" });
       try {
         const data = await scanRepo(currentRepo);
-        setRepoFiles((data.files ?? []).slice(0, 8));
-      } catch {
-        setRepoFiles([]);
+        const files = data.files ?? [];
+        setFilesMenu({ status: "ready", files: files.slice(0, MENU_FILE_LIMIT), total: files.length });
+      } catch (err: unknown) {
+        setFilesMenu({
+          status: "error",
+          message: err instanceof Error ? err.message : "Could not load files.",
+        });
       }
     })();
   }, [repoMenuOpen]);
@@ -116,7 +130,7 @@ export default function Topbar({
   const handleRepoSelect = (repoName: string) => {
     setStoredActiveRepo(repoName);
     setActiveRepo(repoName);
-    setRepoFiles([]); // reset files so they reload for new repo
+    setFilesMenu({ status: "idle" }); // reloads for the new repo next time the menu opens
     setRepoMenuOpen(false);
   };
 
@@ -124,10 +138,12 @@ export default function Topbar({
   const handleFileSelect = (file: ScannedFile) => {
     localStorage.setItem(
       "codemind_prefill_query",
-      `Explain ${file.file_name} in ${activeRepo}`
+      `Explain ${relativeRepoPath(file.path)} in ${activeRepo}`
     );
     setRepoMenuOpen(false);
-    window.location.href = "/chat";
+    // Client-side navigation; if Chat is already open it picks the text up from this event.
+    window.dispatchEvent(new Event("codemind-prefill"));
+    router.push("/chat");
   };
 
   const repoButton = (
@@ -142,7 +158,9 @@ export default function Topbar({
         className="flex items-center gap-2 rounded-lg border border-outline-variant/80 bg-surface-container-highest/80 px-3 py-1.5 font-code-sm text-sm text-on-surface-variant backdrop-blur-sm transition hover:border-primary/50"
       >
         <Terminal size={16} className="text-secondary" />
-        <span className="max-w-24 truncate md:max-w-40">{activeRepo}</span>
+        <span className={cn("max-w-24 truncate md:max-w-40", !activeRepo && "italic opacity-70")}>
+          {activeRepo ?? "No repository"}
+        </span>
         <ChevronDown
           size={14}
           className={repoMenuOpen ? "rotate-180 transition" : "transition"}
@@ -190,14 +208,24 @@ export default function Topbar({
 
             <div className="max-h-64 overflow-y-auto p-2">
               <p className="px-2 py-1 font-mono text-[10px] uppercase tracking-widest text-on-surface-variant">
-                Files in {activeRepo}
+                {activeRepo ? `Files in ${activeRepo}` : "Files"}
               </p>
-              {repoFiles.length === 0 ? (
+              {!activeRepo ? (
+                <p className="px-2 py-2 text-xs text-on-surface-variant">
+                  Select or add a repository to see its files.
+                </p>
+              ) : filesMenu.status === "error" ? (
+                <p className="px-2 py-2 text-xs text-tertiary">{filesMenu.message}</p>
+              ) : filesMenu.status !== "ready" ? (
                 <p className="px-2 py-2 text-xs text-on-surface-variant">
                   Loading files...
                 </p>
+              ) : filesMenu.files.length === 0 ? (
+                <p className="px-2 py-2 text-xs text-on-surface-variant">
+                  No supported source files found.
+                </p>
               ) : (
-                repoFiles.map((file) => (
+                filesMenu.files.map((file) => (
                   <button
                     key={file.path}
                     type="button"
@@ -208,6 +236,15 @@ export default function Topbar({
                     <span className="truncate">{file.file_name}</span>
                   </button>
                 ))
+              )}
+              {filesMenu.status === "ready" && filesMenu.total > filesMenu.files.length && (
+                <Link
+                  href="/semantic-search"
+                  onClick={() => setRepoMenuOpen(false)}
+                  className="block px-2 py-1.5 text-xs text-primary hover:underline"
+                >
+                  +{filesMenu.total - filesMenu.files.length} more — open Files
+                </Link>
               )}
             </div>
           </div>

@@ -395,6 +395,19 @@ export default function ChatPage() {
     }
   }, [messages, sessionId, activeRepo]);
 
+  // Prefill requested while Chat is already open (Topbar file menu, CM-090).
+  useEffect(() => {
+    const onPrefill = () => {
+      const prefill = localStorage.getItem("codemind_prefill_query");
+      if (prefill) {
+        localStorage.removeItem("codemind_prefill_query");
+        setInput(prefill);
+      }
+    };
+    window.addEventListener("codemind-prefill", onPrefill);
+    return () => window.removeEventListener("codemind-prefill", onPrefill);
+  }, []);
+
   const startNewChat = useCallback(() => {
     setMessages([]);
     setInput("");
