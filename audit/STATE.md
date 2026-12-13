@@ -3,7 +3,7 @@
 Phase: 0 — Audit, security & stabilization only (no rebrand, redesign, new features, stack changes, or large rewrites).
 
 ## Current step
-**Step 6: DONE** (2026-12-13), runtime security tests for repository handling → `audit/06_SEC_REPO_HANDLING.md`, tests in `tests/audit/security/`, on branch `audit/step6-security-tests`. **Next step: not yet specified** (waiting for the user's instruction).
+**Fix batch 1 "localhost-only hardening": DONE, awaiting the user's review** (2026-12-13) on local branch **`fix/localhost-only`** (based on `audit/step6-security-tests` @ `11d3928` by user choice; **not pushed**). Step 6 is done (`audit/06_SEC_REPO_HANDLING.md`, pushed as `audit/step6-security-tests`).
 
 **Base ref:** the app code of `main` at commit **`334fd2b`**. `origin/main` is now `cdb3d91` only because PR #1 merged the audit files into `main`; the app code is unchanged — verified 2026-12-13: `git diff 334fd2b origin/main --stat -- backend frontend docker-compose.yml` → empty.
 
@@ -43,10 +43,11 @@ Recorded 2026-12-13 from the user.
 - [x] Step 5: `audit/ISSUES.md` (71 issues, CM-001…CM-072, severity blank), `audit/04_STATIC_ANALYSIS.md`, `audit/05_DEAD_CODE_AND_DEPS.md`. Tools ran on a scratch export; gitleaks on all refs. No app code changed, nothing deleted.
 - [x] Local baseline (2026-12-13, user's Windows PC, PowerShell 5.1, no Docker): `audit/03c_LOCAL_BASELINE.md` + scripts `audit/local/{start-all,stop-all,status,common}.ps1`. Branch `audit/local-setup` from `claude/quirky-pasteur-cn2qr7` @ `1656d1a`; app code verified = `334fd2b`. Python 3.11.16 (uv), Qdrant 1.20.3 (SHA-256 verified) at `C:\qdrant`, all services bound to 127.0.0.1 only (netstat-verified). Dummy key, no Gemini calls, no clones. Nothing under `backend/`/`frontend/` modified. New candidate findings W1–W8 in 03c §4 (notably **W1 DNS rebinding: no Host-header check on backend or Qdrant**, W2 cross-site simple GETs, W3 `127.0.0.1:3000` origin rejected by CORS, W4 `.venv` not gitignored). Fast-forwarded into `claude/quirky-pasteur-cn2qr7` on 2026-12-13.
 - [x] Housekeeping (2026-12-13, docs only): W1–W8 added to `ISSUES.md` as CM-073…CM-077 (W5 linked to CM-018; W6–W8 + process note combined into CM-077); STATE updated for the Windows working model.
+- [x] Fix batch 1 (2026-12-13, branch `fix/localhost-only`, not pushed; test-first, one commit per change): `bb2e5e2` CORS from `CORS_ORIGINS`, default localhost:3000 + 127.0.0.1:3000, vercel removed (CM-011, CM-075) · `a22ab30` TrustedHostMiddleware, `ALLOWED_HOSTS` (CM-073, backend part) · `5c8f50d` 403 for non-GET requests with a foreign `Origin` (CM-074, non-GET part) · `1e9a692` compose ports on 127.0.0.1, OLLAMA leftovers and unused root `requirements.txt` removed (CM-024, CM-052, CM-054; Docker not built or run) · `e3e2242` `.env.example` for backend and frontend (CM-079) · `a4e96d3` `docs/RUN_LOCALLY.md` (CM-080). New code: `backend/app/security.py`; `backend/app/main.py` wiring. Tests: `tests/audit/security/test_07_localhost_hardening.py`, `test_08_repo_config.py`; full suite 104 passed, 57 xfailed (no XPASS). Local stack check via `audit/local` passed (loopback-only listeners; live probes: foreign Host 400, foreign Origin POST 403, preflight from 127.0.0.1:3000 200). Still open: Qdrant Host check/API key (CM-073, CM-052), cross-site GET routes (CM-074), unused `config.py` still lists vercel CORS defaults (CM-015).
 - [x] Step 6 (2026-12-13, branch `audit/step6-security-tests`): runtime security tests for repository handling, run on this PC against app code `334fd2b` → `audit/06_SEC_REPO_HANDLING.md`; pytest suite `tests/audit/security/` (57 passed, 57 strict-xfailed = confirmed issues; becomes the regression suite); test tooling in `backend/requirements-dev.txt` (pytest 9.2.0, httpx 0.28.1) installed into `backend\.venv`. Gemini and Qdrant fully mocked, no network, collection name patched (never `codebase_chunks`), all files in pytest tmp. Verdicts: CM-001, 005, 006, 009, 030, 032, 064 **confirmed**; CM-053 **partial** (junctions/file symlinks followed + junction-loop DoS; cloned symlinks only with `core.symlinks=true`); new **CM-078** (Windows clone target escapes `repositories/` incl. absolute/UNC). Nothing fixed; no `backend/app` or `frontend/` change.
 
 ## Open findings
-**Single source of truth: `audit/ISSUES.md`** (77 issues, CM-001…CM-078; status confirmed/unconfirmed; severity not yet classified). Highlights:
+**Single source of truth: `audit/ISSUES.md`** (79 issues, CM-001…CM-080; fix-batch-1 items marked fixed / partially fixed with commit hashes; status confirmed/unconfirmed; severity not yet classified). Highlights:
 - **CM-073 DNS rebinding: no Host-header check on backend or Qdrant** · CM-074 cross-site simple requests not blocked (CSRF) · CM-075 app unusable when opened at `127.0.0.1:3000` (CORS).
 - CM-003 no auth/isolation anywhere · CM-002 unauthenticated `/delete-collection` · **CM-001 path traversal confirmed at runtime** (`/scan-repo` reads and `/index-repo` sends to Gemini any directory reachable by `..` from `backend\`) · CM-078 clone target escape / UNC probe · CM-053 junction follow + loop DoS · CM-030/032 secrets in supported files embedded and returned.
 - **CM-061 Next.js build secrets (preview-mode + RSC encryption keys) in public repo history** (`frontend_1.md`, commit `3da31c0`; gitleaks). Removal from history = user decision.
@@ -84,7 +85,8 @@ Earlier items:
    - Start: `powershell -ExecutionPolicy Bypass -File audit\local\start-all.ps1`
    - Status: `powershell -ExecutionPolicy Bypass -File audit\local\status.ps1`
    - Stop: `powershell -ExecutionPolicy Bypass -File audit\local\stop-all.ps1` (stops only processes it started, via pid files)
-   - **Open the app at `http://localhost:3000`, not `http://127.0.0.1:3000`** (the backend CORS list only allows `localhost:3000`; CM-075).
+   - **Open the app at `http://localhost:3000`.** On `fix/localhost-only` and later, `http://127.0.0.1:3000` works too (CM-075 fixed); on older branches it does not.
+   - Run guide for non-auditors: `docs/RUN_LOCALLY.md` (on `fix/localhost-only`).
 4. Components:
    - Backend venv: `backend\.venv` (Python 3.11.16 from `uv python install 3.11`; `backend\.venv\Scripts\python.exe`). Excluded via `.git/info/exclude` only (CM-076).
    - Frontend deps: `frontend\codemind-ai\node_modules` (`npm ci`).
