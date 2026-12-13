@@ -108,3 +108,58 @@ def test_allowed_hosts_env_var(make_client):
     new, old = c.get("/", headers={"Host": "codemind.localhost:8000"}), c.get("/", headers={"Host": "localhost"})
     evidence("host-env", custom=new.status_code, default_host=old.status_code)
     assert new.status_code == 200 and old.status_code == 400
+
+
+# ------------------------------------------- 3. Cross-site non-GET requests (CM-074)
+# POST /clone-repo with repo_url "x" is always refused by the route itself (400 "Invalid GitHub
+# repository URL"), so "reached the route" is visible without any clone or side effect.
+REACHED = "Invalid GitHub repository URL"
+
+
+@pytest.mark.parametrize("origin", ["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:3000/"])
+def test_non_get_with_allowed_origin_passes(origin, make_client):
+    r = make_client().post("/clone-repo", params={"repo_url": "x"}, headers={"Origin": origin})
+    evidence("origin-allowed", origin=origin, status=r.status_code, body=r.text[:60])
+    assert r.status_code == 400 and REACHED in r.text
+
+
+def test_non_get_without_origin_passes(make_client):
+    """Scripts, curl and same-origin tools send no Origin header; they stay allowed."""
+    r = make_client().post("/clone-repo", params={"repo_url": "x"})
+    evidence("origin-missing", status=r.status_code, body=r.text[:60])
+    assert r.status_code == 400 and REACHED in r.text
+
+
+@pytest.mark.parametrize("origin", ["http://evil.example", "null", "http://localhost:3001",
+                                    "https://localhost:3000", "https://codebase-rag-assistant.vercel.app"])
+def test_non_get_with_foreign_origin_rejected(origin, make_client):
+    r = make_client().post("/clone-repo", params={"repo_url": "x"}, headers={"Origin": origin})
+    evidence("origin-rejected", origin=origin, status=r.status_code, body=r.text[:60])
+    assert r.status_code == 403 and REACHED not in r.text
+
+
+def test_delete_with_foreign_origin_rejected(make_client):
+    from conftest import QDRANT_MOCK
+    QDRANT_MOCK.reset_mock()
+    r = make_client().delete("/delete-collection", headers={"Origin": "http://evil.example"})
+    evidence("origin-rejected-delete", status=r.status_code, qdrant_calls=len(QDRANT_MOCK.mock_calls))
+    assert r.status_code == 403 and QDRANT_MOCK.delete_collection.call_count == 0
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD", "OPTIONS"])
+def test_safe_methods_not_blocked_by_origin_check(method, make_client):
+    """Only non-GET requests are in scope; preflights stay with CORSMiddleware."""
+    headers = {"Origin": "http://evil.example"}
+    if method == "OPTIONS":
+        headers["Access-Control-Request-Method"] = "POST"
+    r = make_client().request(method, "/" if method != "OPTIONS" else "/clone-repo", headers=headers)
+    evidence("origin-safe-method", method=method, status=r.status_code)
+    assert r.status_code != 403
+
+
+def test_origin_check_follows_cors_origins_env(make_client):
+    c = make_client(CORS_ORIGINS="http://127.0.0.1:5173")
+    ok = c.post("/clone-repo", params={"repo_url": "x"}, headers={"Origin": "http://127.0.0.1:5173"})
+    bad = c.post("/clone-repo", params={"repo_url": "x"}, headers={"Origin": "http://localhost:3000"})
+    evidence("origin-env", custom=ok.status_code, default_origin=bad.status_code)
+    assert ok.status_code == 400 and bad.status_code == 403
