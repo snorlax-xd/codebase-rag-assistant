@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 
 import AppShell from "@/components/layout/AppShell";
 import FileExplorer from "@/components/layout/FileExplorer";
+import type { ExplorerFile } from "@/lib/fileTree";
 import { Button } from "@/components/ui/button";
 import SystemIndicator from "@/components/ui/SystemIndicator";
 import { Card, GlassPanel } from "@/components/ui/card";
@@ -67,6 +68,7 @@ export default function SemanticSearchPage() {
   const [activeRepo, setActiveRepoState] = useState<string>("");
   const [repos, setRepos] = useState<StoredRepo[]>([]);
   const [repoDropOpen, setRepoDropOpen] = useState(false);
+  const [preview, setPreview] = useState<ExplorerFile | null>(null);
 
   const router = useRouter();
 
@@ -82,6 +84,7 @@ export default function SemanticSearchPage() {
       setActiveRepoState(newRepo);
       setRepos(loadStoredRepos());
       // Clear results when switching repos
+      setPreview(null);
       setResults([]);
       setSearched(false);
       setQuery("");
@@ -97,6 +100,7 @@ export default function SemanticSearchPage() {
     setActiveRepoState(repoName);
     setRepoDropOpen(false);
     // Clear previous results
+    setPreview(null);
     setResults([]);
     setSearched(false);
     setQuery("");
@@ -138,87 +142,76 @@ export default function SemanticSearchPage() {
     router.push("/chat");
   };
 
+  const askAboutFile = (file: ExplorerFile) => {
+    localStorage.setItem("codemind_prefill_query", `Explain ${file.path} in ${activeRepo}`);
+    router.push("/chat");
+  };
+
   const topScore = results.length > 0 ? results[0].score : 0;
 
   return (
     <AppShell title="CodeMind AI" showBrand fullBleed>
       <div className="flex min-h-0 flex-1 overflow-hidden">
 
-        {/* ── Left: FileExplorer with repo switcher above it ── */}
+        {/* ── Left: File Explorer (repo switcher in its header) ── */}
         <div className="flex flex-col border-r border-outline-variant/60">
-
-          {/* Repo switcher header */}
-          <div className="flex items-center justify-between border-b border-outline-variant/60 bg-surface-container-low px-3 py-2">
-            <div className="min-w-0">
-              <p className="font-mono text-[10px] uppercase tracking-widest text-on-surface-variant">
-                Explorer
-              </p>
-              <p className="truncate font-mono text-xs text-primary">
-                {activeRepo || "no repo"}
-              </p>
-            </div>
-
-            <div className="relative ml-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setRepoDropOpen((o) => !o)}
-                className="flex items-center gap-1 rounded-lg border border-outline-variant bg-surface-container-highest/80 px-2 py-1 font-mono text-xs text-on-surface-variant transition hover:border-primary/50"
-                title="Switch repository"
-              >
-                <Terminal size={11} className="text-secondary" />
-                <ChevronDown
-                  size={11}
-                  className={repoDropOpen ? "rotate-180 transition" : "transition"}
-                />
-              </button>
-
-              {repoDropOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-[55]"
-                    onClick={() => setRepoDropOpen(false)}
-                  />
-                  <div className="absolute right-0 top-8 z-[60] w-56 overflow-hidden rounded-xl border border-outline-variant bg-surface-container-low shadow-2xl">
-                    <p className="px-3 py-2 font-mono text-[10px] uppercase tracking-widest text-on-surface-variant">
-                      Switch Repository
-                    </p>
-                    {repos.length === 0 ? (
-                      <p className="px-3 pb-3 text-xs text-on-surface-variant">
-                        No repos added yet.
-                      </p>
-                    ) : (
-                      repos.map((repo) => (
-                        <button
-                          key={repo.name}
-                          type="button"
-                          onClick={() => switchRepo(repo.name!)}
-                          className={cn(
-                            "flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition hover:bg-surface-variant",
-                            repo.name === activeRepo
-                              ? "text-primary"
-                              : "text-on-surface"
-                          )}
-                        >
-                          <Terminal size={13} />
-                          <span className="truncate">{repo.name}</span>
-                          {repo.name === activeRepo && (
-                            <span className="ml-auto h-1.5 w-1.5 rounded-full bg-secondary" />
-                          )}
-                        </button>
-                      ))
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Original FileExplorer */}
           <FileExplorer
-            onSelect={(file) => {
-              setQuery(file);
-              runSearch(file);
-            }}
+            onSelect={(file) => setPreview(file)}
+            headerAction={
+                <div className="relative shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setRepoDropOpen((o) => !o)}
+                    className="flex items-center gap-1 rounded-lg border border-outline-variant bg-surface-container-highest/80 px-2 py-1 font-mono text-xs text-on-surface-variant transition hover:border-primary/50"
+                    title="Switch repository"
+                  >
+                    <Terminal size={11} className="text-secondary" />
+                    <ChevronDown
+                      size={11}
+                      className={repoDropOpen ? "rotate-180 transition" : "transition"}
+                    />
+                  </button>
+
+                  {repoDropOpen && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-[55]"
+                        onClick={() => setRepoDropOpen(false)}
+                      />
+                      <div className="absolute right-0 top-8 z-[60] w-56 overflow-hidden rounded-xl border border-outline-variant bg-surface-container-low shadow-2xl">
+                        <p className="px-3 py-2 font-mono text-[10px] uppercase tracking-widest text-on-surface-variant">
+                          Switch Repository
+                        </p>
+                        {repos.length === 0 ? (
+                          <p className="px-3 pb-3 text-xs text-on-surface-variant">
+                            No repos added yet.
+                          </p>
+                        ) : (
+                          repos.map((repo) => (
+                            <button
+                              key={repo.name}
+                              type="button"
+                              onClick={() => switchRepo(repo.name!)}
+                              className={cn(
+                                "flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition hover:bg-surface-variant",
+                                repo.name === activeRepo
+                                  ? "text-primary"
+                                  : "text-on-surface"
+                              )}
+                            >
+                              <Terminal size={13} />
+                              <span className="truncate">{repo.name}</span>
+                              {repo.name === activeRepo && (
+                                <span className="ml-auto h-1.5 w-1.5 rounded-full bg-secondary" />
+                              )}
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+            }
           />
         </div>
 
@@ -270,6 +263,41 @@ export default function SemanticSearchPage() {
               <p className="font-mono text-xs text-on-surface-variant">
                 ↑ Select a repository from the explorer dropdown to enable search.
               </p>
+            )}
+
+            {/* File preview (File Explorer click) */}
+            {preview && (
+              <Card className="overflow-hidden">
+                <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container-high px-4 py-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="truncate font-mono text-sm font-bold text-on-surface">
+                      {preview.path}
+                    </span>
+                    <span className="shrink-0 rounded bg-surface-variant px-1.5 py-0.5 font-mono text-xs text-on-surface-variant">
+                      {preview.language}
+                    </span>
+                  </div>
+                  <div className="ml-4 flex shrink-0 items-center gap-2">
+                    <Button variant="ghost" size="sm" onClick={() => askAboutFile(preview)}>
+                      <Sparkles size={14} />
+                      Ask AI
+                    </Button>
+                    <button
+                      type="button"
+                      onClick={() => setPreview(null)}
+                      className="rounded p-1 text-on-surface-variant hover:text-on-surface"
+                      aria-label="Close preview"
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                </div>
+                <pre className="max-h-[28rem] overflow-auto p-4 font-mono text-sm leading-relaxed text-on-surface-variant">
+                  {preview.content?.length
+                    ? preview.content
+                    : "No content available (empty file, larger than 250 kB, or not UTF-8)."}
+                </pre>
+              </Card>
             )}
 
             {/* Status row */}
