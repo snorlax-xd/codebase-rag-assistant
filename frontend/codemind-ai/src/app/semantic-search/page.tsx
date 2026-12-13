@@ -15,7 +15,7 @@ import SystemIndicator from "@/components/ui/SystemIndicator";
 import { Card, GlassPanel } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
-import { searchCode } from "@/lib/api/client";
+import { searchCode, getRepoFile } from "@/lib/api/client";
 import { cn } from "@/lib/utils/cn";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -63,6 +63,22 @@ export default function SemanticSearchPage() {
   const [repos, setRepos] = useState<StoredRepo[]>([]);
   const [repoDropOpen, setRepoDropOpen] = useState(false);
   const [preview, setPreview] = useState<ExplorerFile | null>(null);
+  const [previewState, setPreviewState] = useState<
+    { status: "loading" } | { status: "error"; message: string } | { status: "ready"; content: string }
+  >({ status: "loading" });
+
+  // The file list has no content (CM-032): fetch the one file the user opened.
+  const openPreview = async (file: ExplorerFile) => {
+    setPreview(file);
+    setPreviewState({ status: "loading" });
+    if (!activeRepo) return;
+    try {
+      const data = await getRepoFile(activeRepo, file.path);
+      setPreviewState({ status: "ready", content: data.content });
+    } catch (err: unknown) {
+      setPreviewState({ status: "error", message: err instanceof Error ? err.message : "Could not load the file." });
+    }
+  };
 
   const router = useRouter();
 
@@ -150,7 +166,7 @@ export default function SemanticSearchPage() {
         {/* ── Left: File Explorer (repo switcher in its header) ── */}
         <div className="flex flex-col border-r border-outline-variant/60">
           <FileExplorer
-            onSelect={(file) => setPreview(file)}
+            onSelect={(file) => openPreview(file)}
             headerAction={
                 <div className="relative shrink-0">
                   <button
@@ -287,9 +303,11 @@ export default function SemanticSearchPage() {
                   </div>
                 </div>
                 <pre className="max-h-[28rem] overflow-auto p-4 font-mono text-sm leading-relaxed text-on-surface-variant">
-                  {preview.content?.length
-                    ? preview.content
-                    : "No content available (empty file, larger than 250 kB, or not UTF-8)."}
+                  {previewState.status === "loading"
+                    ? "Loading file..."
+                    : previewState.status === "error"
+                      ? previewState.message
+                      : previewState.content || "(empty file)"}
                 </pre>
               </Card>
             )}

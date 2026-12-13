@@ -3,7 +3,7 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 
-import { askQuestion, cloneRepo, scanRepo, searchCode } from "../src/lib/api/client.ts";
+import { askQuestion, cloneRepo, getRepoFile, listRepoFiles, searchCode } from "../src/lib/api/client.ts";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -27,7 +27,7 @@ async function messageOf(promise) {
 
 test("JSON string detail is used as the message", async () => {
   respondWith(404, JSON.stringify({ detail: "Repository is not cloned on the backend." }), "application/json");
-  assert.equal(await messageOf(scanRepo("x")), "Repository is not cloned on the backend.");
+  assert.equal(await messageOf(listRepoFiles("x")), "Repository is not cloned on the backend.");
 });
 
 test("422 array detail is readable, not [object Object]", async () => {
@@ -49,7 +49,7 @@ test("plain-text 403 from the Origin check keeps its text", async () => {
 
 test("plain-text 400 from the Host check keeps its text", async () => {
   respondWith(400, "Invalid host header", "text/plain; charset=utf-8");
-  assert.equal(await messageOf(scanRepo("x")), "Invalid host header");
+  assert.equal(await messageOf(listRepoFiles("x")), "Invalid host header");
 });
 
 test("empty error body falls back to the status code", async () => {
@@ -69,4 +69,20 @@ test("an error id from the backend is shown with the message (CM-009)", async ()
       status: 500, headers: { "content-type": "application/json" },
     });
   await assert.rejects(searchCode("q", "r"), /Internal server error \(error id a1b2c3d4e5f6\)/);
+});
+
+
+test("listRepoFiles and getRepoFile call the new endpoints (CM-032)", async () => {
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    return new Response(JSON.stringify({ files: [], path: "a b/c.py", content: "x" }), {
+      status: 200, headers: { "content-type": "application/json" },
+    });
+  };
+  await listRepoFiles("owner__repo");
+  await getRepoFile("owner__repo", "a b/c.py");
+  assert.match(calls[0], /\/repo-files\?repo_name=owner__repo$/);
+  assert.match(calls[1], /\/repo-file\?repo_name=owner__repo&path=a%20b%2Fc\.py$/);
+  assert.ok(calls.every((u) => !u.includes("scan-repo")));
 });

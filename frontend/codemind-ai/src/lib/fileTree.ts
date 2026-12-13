@@ -16,7 +16,7 @@ export type FileNode = {
   file?: ExplorerFile;
 };
 
-type ScanEntry = { file_name: string; path: string; language: string; content?: string };
+type ScanEntry = { file_name: string; path: string; language: string; content?: string; size?: number };
 
 /** "repositories/<repo>\\src\\a.py" -> "src/a.py" (backend paths mix separators). */
 export function relativeRepoPath(path: string): string {

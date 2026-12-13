@@ -69,7 +69,7 @@ def test_index_repository_does_not_embed_secret(name, leaky, captured):
 
 @pytest.mark.parametrize("name", _p(API_LEAKS, "CM-032"))
 def test_scan_repo_api_does_not_return_secret(name, leaky, client):
-    r = client.get("/scan-repo", params={"repo_name": "leaky"})
+    r = client.get("/repo-files", params={"repo_name": "leaky"})
     evidence("hygiene-api", file=name, status=r.status_code, in_response=secret_of(name) in r.text)
     assert secret_of(name) not in r.text
 

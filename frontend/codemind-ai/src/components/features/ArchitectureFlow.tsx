@@ -67,21 +67,13 @@ function topDirectory(file: ScannedFile): string {
   return first && first !== file.file_name ? first : "root";
 }
 
-function importCandidates(content: string): string[] {
+// Import targets come from the backend (/repo-files `imports`, CM-032); matched by stem.
+function importCandidates(imports: string[]): string[] {
   const matches = new Set<string>();
-  const patterns = [
-    /(?:import|from)\s+["']?([@\w./-]+)["']?/g,
-    /require\(["']([@\w./-]+)["']\)/g,
-  ];
-
-  for (const pattern of patterns) {
-    let match: RegExpExecArray | null;
-    while ((match = pattern.exec(content)) !== null) {
-      const lastSegment = match[1].split("/").pop()?.replace(/\.[^.]+$/, "");
-      if (lastSegment) matches.add(lastSegment);
-    }
+  for (const target of imports) {
+    const lastSegment = target.split(/[/.]/).filter(Boolean).pop();
+    if (lastSegment) matches.add(lastSegment);
   }
-
   return Array.from(matches);
 }
 
@@ -132,7 +124,7 @@ function buildGraph(files: ScannedFile[]) {
       });
     }
 
-    for (const candidate of importCandidates(file.content ?? "")) {
+    for (const candidate of importCandidates(file.imports ?? [])) {
       const targetId = fileIdByStem.get(candidate);
       if (!targetId || targetId === id) continue;
 

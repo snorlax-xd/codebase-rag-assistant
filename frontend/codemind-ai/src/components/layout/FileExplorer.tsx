@@ -11,7 +11,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 
-import { scanRepo } from "@/lib/api/client";
+import { listRepoFiles } from "@/lib/api/client";
 import { buildTree, type ExplorerFile, type FileNode } from "@/lib/fileTree";
 import { readActiveRepo, repoFromEvent } from "@/lib/repoId";
 import { cn } from "@/lib/utils/cn";
@@ -106,7 +106,7 @@ export default function FileExplorer({ onSelect, headerAction, className }: File
     setError(null);
     setTree([]);
     try {
-      const data = await scanRepo(name);
+      const data = await listRepoFiles(name);
       setTree(buildTree(data.files ?? []));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Could not load files.");

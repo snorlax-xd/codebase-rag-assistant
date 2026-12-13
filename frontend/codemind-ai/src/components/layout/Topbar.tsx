@@ -17,7 +17,7 @@ import { usePathname, useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
 import { APP_NAME } from "@/lib/constants/navigation";
-import { scanRepo, type ScannedFile } from "@/lib/api/client";
+import { listRepoFiles, type ScannedFile } from "@/lib/api/client";
 import { relativeRepoPath } from "@/lib/fileTree";
 import { readActiveRepo, setActiveRepo as makeActive } from "@/lib/repoId";
 import { easePremium } from "@/lib/motion/presets";
@@ -107,7 +107,7 @@ export default function Topbar({
     (async () => {
       setFilesMenu({ status: "loading" });
       try {
-        const data = await scanRepo(currentRepo);
+        const data = await listRepoFiles(currentRepo);
         const files = data.files ?? [];
         setFilesMenu({ status: "ready", files: files.slice(0, MENU_FILE_LIMIT), total: files.length });
       } catch (err: unknown) {

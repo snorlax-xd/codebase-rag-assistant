@@ -1,4 +1,5 @@
 import logging
+import os
 
 from fastapi import APIRouter, BackgroundTasks, Query
 from fastapi import HTTPException
@@ -11,14 +12,17 @@ from app.services.repo_service import (
     search_repository,
     executor
 )
-from app.services.file_service import RepoTooLarge, scan_repository
+from app.config import get_settings
+from app.services.file_service import SUPPORTED_EXTENSIONS, RepoTooLarge, scan_repo
+from app.services.imports import extract_imports
+from app.services.secret_filter import IGNORED_DIRECTORIES, redact_secrets, sensitive_reason
 from app.services import index_status
 from app.services.embedding_service import EmbeddingAuthError
 from app.services.qdrant_service import create_collection, search_similar_chunks
 from app.services.embedding_service import generate_embedding
 from app.services.llm_service import generate_response
 from app.errors import new_error_id
-from app.repo_paths import InvalidRepoId, RepoNotFound, repo_dir, validate_repo_id
+from app.repo_paths import InvalidRepoId, InvalidRepoPath, RepoNotFound, repo_dir, resolve_repo_file, validate_repo_id
 
 
 router = APIRouter()
@@ -50,18 +54,60 @@ def clone_repo(repo_url: str = Query(..., min_length=1, max_length=2000)):
     return result
 
 
-@router.get("/scan-repo")
-def scan_repo(repo_name: str = Query(..., min_length=1, max_length=200)):
+@router.get("/repo-files")
+def repo_files(repo_name: str = Query(..., min_length=1, max_length=200)):
+    """File list of a repository: path, language, size, lines, imports; no content (CM-032)."""
     repo_path = _existing_repo(repo_name)
     try:
-        scanned_files = scan_repository(str(repo_path), display_root=_display_root(repo_name))
+        scan = scan_repo(str(repo_path), display_root=_display_root(repo_name))
     except RepoTooLarge as error:
         raise HTTPException(status_code=413, detail=str(error)) from None
+    files = []
+    for f in scan.files:
+        content = f.get("content", "")
+        files.append({
+            "file_name": f["file_name"],
+            "language": f["language"],
+            "path": f["path"].replace("\\", "/"),
+            "size": f.get("size", 0),
+            "lines": content.count("\n") + (1 if content and not content.endswith("\n") else 0),
+            "imports": extract_imports(content, f["language"]),
+        })
     return {
         "repository": repo_name,
-        "total_files": len(scanned_files),
-        "files": scanned_files
+        "total_files": len(files),
+        "files": files,
+        "skipped": [{"path": s["path"].replace("\\", "/"), "reason": s["reason"]} for s in scan.skipped],
     }
+
+
+@router.get("/repo-file")
+def repo_file(
+    repo_name: str = Query(..., min_length=1, max_length=200),
+    path: str = Query(..., min_length=1, max_length=500),
+):
+    """One file of a repository, validated and with secrets redacted (CM-032)."""
+    root = _existing_repo(repo_name)
+    try:
+        target, rel = resolve_repo_file(root, path)
+    except InvalidRepoPath:
+        raise HTTPException(status_code=400, detail="Invalid file path.") from None
+    if any(part in IGNORED_DIRECTORIES for part in rel.split("/")[:-1]) or sensitive_reason(target.name):
+        raise HTTPException(status_code=403, detail="This file is not available.")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="File not found.")
+    extension = os.path.splitext(target.name)[1]
+    if extension not in SUPPORTED_EXTENSIONS:
+        raise HTTPException(status_code=415, detail="Not a supported text file.")
+    size = target.stat().st_size
+    if size > get_settings().max_text_file_bytes:
+        raise HTTPException(status_code=413, detail="File is too large to show (MAX_TEXT_FILE_BYTES).")
+    try:
+        content = target.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        raise HTTPException(status_code=415, detail="File is not UTF-8 text.") from None
+    content, _ = redact_secrets(content)
+    return {"path": rel, "language": SUPPORTED_EXTENSIONS[extension], "size": size, "content": content}
 
 
 @router.post("/create-collection")

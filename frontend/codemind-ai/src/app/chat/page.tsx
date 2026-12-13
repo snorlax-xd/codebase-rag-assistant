@@ -22,7 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import SystemIndicator from "@/components/ui/SystemIndicator";
 import { Card, GlassPanel } from "@/components/ui/card";
-import { askQuestion, scanRepo, type ScannedFile } from "@/lib/api/client";
+import { askQuestion, listRepoFiles, type ScannedFile } from "@/lib/api/client";
 import { summarizeRepoFiles } from "@/lib/repoSummary";
 import {
   announce,
@@ -350,7 +350,7 @@ export default function ChatPage() {
     setRepoLoading(true);
     setRepoError(null);
     try {
-      const data = await scanRepo(repo);
+      const data = await listRepoFiles(repo);
       setRepoFiles(data.files ?? []);
     } catch (err: unknown) {
       setRepoFiles([]);

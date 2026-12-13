@@ -2,12 +2,17 @@ import type { IndexStatus } from "@/lib/indexing";
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
+// One entry of GET /repo-files: no file content (CM-032). Content comes from getRepoFile().
 export type ScannedFile = {
   file_name: string;
   language: string;
-  path: string;
-  content?: string;
+  path: string; // "repositories/<repo id>/<relative path>", "/" separators
+  size: number;
+  lines: number;
+  imports: string[];
 };
+
+export type RepoFile = { path: string; language: string; size: number; content: string };
 
 function withRepoParam(url: string, repoName?: string | null) {
   if (!repoName) return url;
@@ -87,16 +92,24 @@ export async function indexRepo(repoName: string) {
   return res.json();
 }
 
-export async function scanRepo(repoName: string) {
-  const res = await fetch(
-    `${BASE_URL}/scan-repo?repo_name=${encodeURIComponent(repoName)}`
-  );
+export async function listRepoFiles(repoName: string) {
+  const res = await fetch(`${BASE_URL}/repo-files?repo_name=${encodeURIComponent(repoName)}`);
   if (!res.ok) throw await errorFromResponse(res);
   return res.json() as Promise<{
     repository: string;
     total_files: number;
     files: ScannedFile[];
+    skipped: { path: string; reason: string }[];
   }>;
+}
+
+/** One file's content, validated and with secrets redacted by the backend (CM-032). */
+export async function getRepoFile(repoName: string, relativePath: string): Promise<RepoFile> {
+  const res = await fetch(
+    `${BASE_URL}/repo-file?repo_name=${encodeURIComponent(repoName)}&path=${encodeURIComponent(relativePath)}`
+  );
+  if (!res.ok) throw await errorFromResponse(res);
+  return res.json() as Promise<RepoFile>;
 }
 
 export async function createCollection() {

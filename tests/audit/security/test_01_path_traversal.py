@@ -71,7 +71,7 @@ def _params(leaks):
 @pytest.mark.parametrize("cid,template", _params(SCAN_LEAKS))
 def test_scan_repo_does_not_leak_outside_repositories(cid, template, ws, client):
     name = _name(template, ws)
-    r = client.get("/scan-repo", params={"repo_name": name})
+    r = client.get("/repo-files", params={"repo_name": name})
     body = r.text
     files = r.json().get("files", []) if r.headers.get("content-type", "").startswith("application/json") and r.status_code == 200 else []
     paths = sorted(f.get("path") for f in files)
@@ -90,10 +90,10 @@ def test_scan_repo_does_not_leak_outside_repositories(cid, template, ws, client)
 
 
 ENCODED = {
-    "pct_encoded_slash": "/scan-repo?repo_name=%2e%2e%2f%2e%2e%2foutside",
-    "pct_encoded_backslash": "/scan-repo?repo_name=%2E%2E%5C%2E%2E%5Coutside",
-    "double_encoded": "/scan-repo?repo_name=%252e%252e%252f%252e%252e%252foutside",
-    "plus_and_space": "/scan-repo?repo_name=..%2F..%2Foutside+",
+    "pct_encoded_slash": "/repo-files?repo_name=%2e%2e%2f%2e%2e%2foutside",
+    "pct_encoded_backslash": "/repo-files?repo_name=%2E%2E%5C%2E%2E%5Coutside",
+    "double_encoded": "/repo-files?repo_name=%252e%252e%252f%252e%252e%252foutside",
+    "plus_and_space": "/repo-files?repo_name=..%2F..%2Foutside+",
 }
 LEAKED_ON_334FD2B_ENCODED = {"pct_encoded_slash": "CM-001", "pct_encoded_backslash": "CM-001"}
 ENCODED_LEAKS: dict = {}

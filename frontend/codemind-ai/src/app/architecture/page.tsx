@@ -16,7 +16,7 @@ import {
   savedRepoIds,
   setActiveRepo as makeActive,
 } from "@/lib/repoId";
-import { scanRepo, type ScannedFile } from "@/lib/api/client";
+import { listRepoFiles, type ScannedFile } from "@/lib/api/client";
 
 const REPOS_KEY = "codemind_repos";
 const ARCH_HISTORY_KEY = "codemind_architecture_history";
@@ -63,7 +63,7 @@ function getArchitectureStats(files: ScannedFile[]) {
     const directory = topDirectory(file.path, file.file_name);
     languages.set(file.language, (languages.get(file.language) ?? 0) + 1);
     directories.set(directory, (directories.get(directory) ?? 0) + 1);
-    if (file.content?.trim()) filesWithContent += 1;
+    if (file.lines > 0) filesWithContent += 1;
   }
 
   const topLanguages = Array.from(languages.entries())
@@ -115,7 +115,7 @@ export default function ArchitecturePage() {
     setFiles([]);
 
     try {
-      const data = await scanRepo(repo);
+      const data = await listRepoFiles(repo);
       setFiles(data.files ?? []);
 
       // Persist to architecture history

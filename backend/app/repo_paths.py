@@ -33,6 +33,10 @@ class RepoNotFound(LookupError):
     """The id is valid but no such repository directory exists."""
 
 
+class InvalidRepoPath(ValueError):
+    """A file path inside a repository is not acceptable."""
+
+
 class InvalidRepoUrl(ValueError):
     """The clone URL is not https://github.com/<owner>/<repo>."""
 
@@ -101,6 +105,40 @@ def repo_dir(repo_id: object, *, must_exist: bool = True) -> Path:
     if must_exist and not os.path.isdir(resolved):
         raise RepoNotFound(rid)
     return Path(resolved)
+
+
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def resolve_repo_file(repo_root: Path, rel_path: str) -> tuple[Path, str]:
+    """Validate a relative file path inside a repository directory (CM-032).
+
+    Every component must be a plain name: no empty, '.', '..', drive or ':' parts, no
+    trailing dot or space, no reserved device name, no control characters. No component
+    may be a link or junction, and the realpath must stay inside repo_root.
+    Returns the file path and its '/'-separated relative form.
+    """
+    if not rel_path or ":" in rel_path or _CONTROL.search(rel_path) or rel_path[0] in "/\\":
+        raise InvalidRepoPath("Invalid file path.")
+    parts = re.split(r"[\\/]", rel_path)
+    for part in parts:
+        if (not part or part in (".", "..") or part.endswith((".", " "))
+                or part.split(".", 1)[0].upper() in _RESERVED):
+            raise InvalidRepoPath("Invalid file path.")
+    current = str(repo_root)
+    for part in parts:
+        current = os.path.join(current, part)
+        if is_link(current):
+            raise InvalidRepoPath("Links are not followed.")
+    resolved = os.path.realpath(current)
+    root_n = os.path.normcase(os.path.realpath(repo_root))
+    try:
+        inside = os.path.commonpath([root_n, os.path.normcase(resolved)]) == root_n
+    except ValueError:
+        inside = False
+    if not inside or os.path.normcase(resolved) == root_n:
+        raise InvalidRepoPath("Invalid file path.")
+    return Path(resolved), "/".join(parts)
 
 
 @dataclass(frozen=True)

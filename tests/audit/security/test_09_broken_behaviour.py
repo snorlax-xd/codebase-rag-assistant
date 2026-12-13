@@ -44,7 +44,7 @@ def test_unhandled_error_is_json_with_cors_and_no_detail(client, monkeypatch):
 
 
 def test_http_errors_keep_their_status_and_detail(client):
-    r = client.get("/scan-repo", params={"repo_name": "nope"}, headers={"Origin": ORIGIN})
+    r = client.get("/repo-files", params={"repo_name": "nope"}, headers={"Origin": ORIGIN})
     assert r.status_code == 404
     assert r.headers.get("access-control-allow-origin") == ORIGIN
     assert "not cloned" in r.json()["detail"]

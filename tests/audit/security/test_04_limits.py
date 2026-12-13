@@ -61,7 +61,7 @@ def test_scan_has_a_total_size_cap(ws, client, monkeypatch):
         (repo / f"b{i:02d}.md").write_bytes(line * (per_file // len(line)))
     with pytest.raises(file_service.RepoTooLarge):
         file_service.scan_repository(str(repo))
-    r = client.get("/scan-repo", params={"repo_name": "bulky"})
+    r = client.get("/repo-files", params={"repo_name": "bulky"})
     evidence("total-size", status=r.status_code, body=r.text[:120], scan_repo_response_bytes=len(r.content))
     assert r.status_code == 413 and len(r.content) < 1000
 

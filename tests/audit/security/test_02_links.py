@@ -220,7 +220,7 @@ def test_junction_as_the_repository_directory_is_refused(ws, client):
     """repositories/<id> itself being a junction to outside: repo_dir() refuses it."""
     mklink_junction(ws.repos / "evil", ws.outside)
     try:
-        r = client.get("/scan-repo", params={"repo_name": "evil"})
+        r = client.get("/repo-files", params={"repo_name": "evil"})
         evidence("repo-dir-junction", status=r.status_code, body=r.text[:120])
         assert r.status_code == 400 and CANARY not in r.text
     finally:
