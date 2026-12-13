@@ -19,6 +19,18 @@ Recorded 2026-12-13 from the user.
 3. **Threat model:** only the user's own machine reaches the app. Still defend against: malicious repository content (path traversal, symlinks, prompt injection, huge repos); cross-site requests from the user's browser to localhost (CSRF, DNS rebinding); secret leakage (API key in URLs/logs); vulnerable dependencies. Severities in `audit/ISSUES.md` are to be re-rated under this model later.
 4. The user's old Desktop folder "Codebase RAG Assistant" is parked; do not touch it.
 
+## Fix-work rules and test baseline (recorded 2026-12-13)
+All fix work follows `audit/FIX_RULES.md`. Resume point: user's choice of next section (remaining: CM-095/096 placeholders, CM-089, CM-091, CM-098, CM-099, security items).
+
+Test baseline on `fix/broken-behaviour` @ `1d4d9e9` (clean tree; `fix/localhost-only` is an ancestor):
+
+| Check | Command | Result |
+|---|---|---|
+| Backend audit suite | `cd tests/audit/security; ../../../backend/.venv/Scripts/python.exe -m pytest -q` | 127 passed, 57 xfailed (strict), 0 failed, 1 warning |
+| Frontend unit tests | `npm test` (frontend/codemind-ai) | 22 tests: 22 pass, 0 fail |
+| Typecheck | `npx tsc --noEmit` | exit 0, 0 errors |
+| Lint | `npm run lint` | exit 0: 0 errors, 2 warnings (unused `router` in architecture/page.tsx:83, unused `showRepoPills` in Topbar.tsx:75; both CM-046) |
+
 ## Baseline (recorded 2026-12-12T23:18Z)
 - Repo: `snorlax-xd/codebase-rag-assistant`, working dir `/home/user/codebase-rag-assistant`
 - Branch at start: `claude/quirky-pasteur-cn2qr7`
