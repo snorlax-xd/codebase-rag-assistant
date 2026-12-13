@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 
 import ArchitectureFlow from "@/components/features/ArchitectureFlow";
@@ -87,7 +87,12 @@ export default function ArchitecturePage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Repo currently shown/loading, updated synchronously: the change event dispatched
+  // below reaches this page's own listener before React re-renders (CM-082).
+  const currentRepoRef = useRef<string | null>(null);
+
   const loadArchitecture = useCallback(async (repo: string | null) => {
+    currentRepoRef.current = repo;
     setRepoName(repo);
 
     if (!repo) {
@@ -149,7 +154,7 @@ export default function ArchitecturePage() {
   useEffect(() => {
     const handleRepoChange = (e: Event) => {
       const newRepo = (e as CustomEvent<string>).detail;
-      if (newRepo && newRepo !== repoName) {
+      if (newRepo && newRepo !== currentRepoRef.current) {
         // Update URL without full navigation
         window.history.replaceState(
           null,
@@ -167,7 +172,7 @@ export default function ArchitecturePage() {
         handleRepoChange
       );
     };
-  }, [repoName, loadArchitecture]);
+  }, [loadArchitecture]);
 
   const openRepoArchitecture = (repo: string) => {
     window.history.replaceState(
