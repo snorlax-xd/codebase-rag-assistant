@@ -12,6 +12,8 @@ import {
   GitBranch,
   Layers,
   FileCode,
+  AlertCircle,
+  RefreshCw,
 } from "lucide-react";
 
 import CodeEditor from "@/components/features/CodeEditor";
@@ -21,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import SystemIndicator from "@/components/ui/SystemIndicator";
 import { Card, GlassPanel } from "@/components/ui/card";
 import { askQuestion, scanRepo, type ScannedFile } from "@/lib/api/client";
+import { summarizeRepoFiles } from "@/lib/repoSummary";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -36,6 +39,8 @@ type Message = {
   role: "user" | "ai";
   text: string;
   codeBlocks?: CodeBlock[];
+  /** The request failed; text is the error message (CM-092). */
+  error?: boolean;
 };
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -61,7 +66,8 @@ function saveSession(sessionId: string, messages: Message[], repoName: string) {
   if (!sessionId) return;
   try {
     const userMessages = messages.filter((m) => m.role === "user");
-    const aiMessages = messages.filter((m) => m.role === "ai");
+    // Failed replies alone do not make a History session (CM-092).
+    const aiMessages = messages.filter((m) => m.role === "ai" && !m.error);
     if (userMessages.length === 0 || aiMessages.length === 0) return;
 
     const session: ChatSession = {
@@ -291,6 +297,31 @@ function AiMessage({ message }: { message: Message }) {
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
+function ErrorMessage({
+  text,
+  onRetry,
+  disabled,
+}: {
+  text: string;
+  onRetry: () => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="flex items-start gap-3">
+      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-tertiary-container/40 bg-tertiary-container/10">
+        <AlertCircle size={14} className="text-tertiary" />
+      </div>
+      <div className="flex flex-1 flex-wrap items-center justify-between gap-3 rounded-lg border border-tertiary-container/30 bg-tertiary-container/10 px-4 py-3">
+        <p className="font-mono text-sm text-tertiary">{text}</p>
+        <Button variant="ghost" size="sm" onClick={onRetry} disabled={disabled}>
+          <RefreshCw size={14} />
+          Retry
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export default function ChatPage() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
@@ -301,6 +332,7 @@ export default function ChatPage() {
   // Sidebar state — real data from /scan-repo
   const [repoFiles, setRepoFiles] = useState<ScannedFile[]>([]);
   const [repoLoading, setRepoLoading] = useState(false);
+  const [repoError, setRepoError] = useState<string | null>(null);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<boolean>(false);
@@ -309,11 +341,13 @@ export default function ChatPage() {
   const loadRepoData = useCallback(async (repo: string) => {
     if (!repo) return;
     setRepoLoading(true);
+    setRepoError(null);
     try {
       const data = await scanRepo(repo);
       setRepoFiles(data.files ?? []);
-    } catch {
+    } catch (err: unknown) {
       setRepoFiles([]);
+      setRepoError(err instanceof Error ? err.message : "Could not read the repository.");
     } finally {
       setRepoLoading(false);
     }
@@ -417,14 +451,10 @@ export default function ChatPage() {
     localStorage.setItem(SESSION_KEY, newId);
   }, []);
 
-  const send = async () => {
-    if (!input.trim() || isLoading) return;
-    const userText = input.trim();
-    setInput("");
+  // Ask the backend and append the answer (or an error bubble) for userText.
+  const ask = async (userText: string) => {
     setIsLoading(true);
     abortRef.current = false;
-
-    setMessages((prev) => [...prev, { role: "user", text: userText }]);
 
     let timeout: ReturnType<typeof setTimeout> | undefined;
 
@@ -467,12 +497,14 @@ export default function ChatPage() {
       const msg =
         err instanceof DOMException && err.name === "AbortError"
           ? "The backend took too long to respond. Try a narrower question or re-index the selected repository."
-          : err instanceof Error
-            ? err.message
-            : "Could not reach backend.";
+          : err instanceof TypeError
+            ? "Cannot reach the backend. Is it running? (audit/local/status.ps1)"
+            : err instanceof Error
+              ? err.message
+              : "Could not reach backend.";
       setMessages((prev) => [
         ...prev,
-        { role: "ai", text: `Error: ${msg}` },
+        { role: "ai", text: msg, error: true },
       ]);
     } finally {
       if (timeout) clearTimeout(timeout);
@@ -480,31 +512,39 @@ export default function ChatPage() {
     }
   };
 
-  // ── Derive sidebar data from real scan ──
-  const techStack = Array.from(
-    new Set(repoFiles.map((f) => f.language).filter(Boolean))
-  ).slice(0, 8);
+  const send = async () => {
+    if (!input.trim() || isLoading) return;
+    const userText = input.trim();
+    setInput("");
+    setMessages((prev) => [...prev, { role: "user", text: userText }]);
+    await ask(userText);
+  };
 
-  const topDirs = Array.from(
-    new Set(
-      repoFiles
-        .map((f) => {
-          const parts = f.path.replace(/\\/g, "/").split("/").filter(Boolean);
-          const idx = parts.findIndex((p) => p === "repositories");
-          const rel =
-            idx >= 0 ? parts.slice(idx + 2) : parts.slice(-3);
-          return rel[0] && rel[0] !== f.file_name ? rel[0] : null;
-        })
-        .filter(Boolean)
-    )
-  ).slice(0, 5) as string[];
+  // Re-ask the question that produced the error at errorIndex (CM-092).
+  const retry = (errorIndex: number) => {
+    if (isLoading) return;
+    const question = messages
+      .slice(0, errorIndex)
+      .reverse()
+      .find((m) => m.role === "user")?.text;
+    if (!question) return;
+    setMessages((prev) => prev.filter((_, i) => i !== errorIndex));
+    ask(question);
+  };
+
+  // ── Derive sidebar data from real scan (ranked by file count) ──
+  const summary = summarizeRepoFiles(repoFiles);
+  const techStack = summary.languages.slice(0, 8);
+  const topDirs = summary.topDirs.slice(0, 5);
 
   const repoSummary = activeRepo
     ? repoLoading
       ? "Loading repository info..."
-      : repoFiles.length > 0
-        ? `${repoFiles.length} files across ${topDirs.length} top-level directories. Primary languages: ${techStack.slice(0, 3).join(", ") || "unknown"}.`
-        : "Repository not indexed yet. Add the repo and run indexing from the Repositories tab."
+      : repoError
+        ? `Could not read the repository: ${repoError}`
+        : repoFiles.length > 0
+          ? `${repoFiles.length} files across ${summary.topDirs.length} top-level directories. Primary languages: ${techStack.slice(0, 3).join(", ") || "unknown"}.`
+          : "No supported source files found in this repository."
     : "Select or add a repository to generate a summary.";
 
   return (
@@ -556,6 +596,8 @@ export default function ChatPage() {
               {messages.map((m, i) =>
                 m.role === "user" ? (
                   <UserMessage key={i} text={m.text} />
+                ) : m.error ? (
+                  <ErrorMessage key={i} text={m.text} onRetry={() => retry(i)} disabled={isLoading} />
                 ) : (
                   <AiMessage key={i} message={m} />
                 )
@@ -709,7 +751,9 @@ export default function ChatPage() {
                     {activeRepo
                       ? repoLoading
                         ? "Loading..."
-                        : "Index this repo to detect tech stack."
+                        : repoError
+                          ? "Not available."
+                          : "No supported source files found."
                       : "Select a repository first."}
                   </p>
                 )}
