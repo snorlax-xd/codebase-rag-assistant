@@ -81,7 +81,8 @@ def test_all_chunks_failing_reports_failed(ws, multi, client, captured, monkeypa
     evidence("cm013-failed", status=s)
     assert s["state"] == "failed"
     assert s["indexed_chunks"] == 0 and s["skipped_chunks"] == 3
-    assert "upstream exploded" in s["error"]
+    # CM-009: details stay in the log; the status carries a generic message and an error id.
+    assert "upstream exploded" not in s["error"] and "error id" in s["error"]
 
 
 def test_repo_without_indexable_code_is_done_with_zero_chunks(ws, client, captured):
@@ -125,7 +126,7 @@ def test_status_error_never_contains_the_key(ws, multi, client, captured, monkey
     client.post("/index-repo", params={"repo_name": "multi"})
     s = status(client, "multi")
     assert "SECRET-KEY-123" not in str(s)
-    assert "key=<redacted>" in s["error"]
+    assert "error id" in s["error"]
 
 
 def _fake_post(status_code, text):

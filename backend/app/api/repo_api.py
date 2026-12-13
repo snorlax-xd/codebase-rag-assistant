@@ -17,6 +17,7 @@ from app.services.embedding_service import EmbeddingAuthError
 from app.services.qdrant_service import create_collection, search_similar_chunks
 from app.services.embedding_service import generate_embedding
 from app.services.llm_service import generate_response
+from app.errors import new_error_id
 from app.repo_paths import InvalidRepoId, RepoNotFound, repo_dir, validate_repo_id
 
 
@@ -101,16 +102,21 @@ def _run_index(repo_name: str, repo_path: str):
     except RepoTooLarge as error:
         index_status.update(repo_name, state="failed", error=str(error))
         return
-    except Exception as error:
-        logger.exception("Indexing %s failed", repo_name)
-        index_status.update(repo_name, state="failed", error=f"Indexing failed: {error}")
+    except Exception:
+        error_id = new_error_id()
+        logger.exception("Indexing %s failed (error id %s)", repo_name, error_id)
+        index_status.update(repo_name, state="failed",
+                            error=f"Indexing failed (error id {error_id}). See the backend log.")
         return
 
     indexed, skipped = result["indexed_chunks"], result["skipped_chunks"]
     if indexed == 0 and skipped > 0:
+        error_id = new_error_id()
+        logger.warning("Indexing %s stored no chunk (error id %s); last error: %s",
+                       repo_name, error_id, result["last_error"])
         index_status.update(
             repo_name, state="failed",
-            error=f"No chunk could be embedded or stored. Last error: {result['last_error']}")
+            error=f"No chunk could be embedded or stored (error id {error_id}). See the backend log.")
     elif indexed == 0:
         index_status.update(repo_name, state="done", error="No indexable code found in this repository.")
     else:

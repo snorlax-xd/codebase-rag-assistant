@@ -61,3 +61,12 @@ test("success still returns the parsed JSON", async () => {
   respondWith(200, JSON.stringify({ results: [1, 2] }), "application/json");
   assert.deepEqual(await searchCode("q"), { results: [1, 2] });
 });
+
+
+test("an error id from the backend is shown with the message (CM-009)", async () => {
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ detail: "Internal server error", error_id: "a1b2c3d4e5f6" }), {
+      status: 500, headers: { "content-type": "application/json" },
+    });
+  await assert.rejects(searchCode("q", "r"), /Internal server error \(error id a1b2c3d4e5f6\)/);
+});

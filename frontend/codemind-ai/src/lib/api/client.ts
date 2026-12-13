@@ -21,13 +21,19 @@ type ValidationIssue = { loc?: (string | number)[]; msg?: string };
 export async function errorFromResponse(res: Response): Promise<Error> {
   const text = await res.text().catch(() => "");
   let detail: unknown = undefined;
+  let errorId: unknown = undefined;
   try {
-    detail = (JSON.parse(text) as { detail?: unknown })?.detail;
+    const body = JSON.parse(text) as { detail?: unknown; error_id?: unknown };
+    detail = body?.detail;
+    errorId = body?.error_id;
   } catch {
     // not JSON: plain-text bodies (Host / Origin checks) are used as they are
   }
 
-  if (typeof detail === "string" && detail.trim()) return new Error(detail);
+  if (typeof detail === "string" && detail.trim()) {
+    // CM-009: the backend returns a generic message plus an id that matches its log entry.
+    return new Error(typeof errorId === "string" && errorId ? `${detail} (error id ${errorId})` : detail);
+  }
   if (Array.isArray(detail) && detail.length) {
     const parts = (detail as ValidationIssue[]).map((d) => {
       const loc = d.loc ?? [];

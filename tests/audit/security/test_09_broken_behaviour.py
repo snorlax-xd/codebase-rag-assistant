@@ -36,7 +36,10 @@ def test_unhandled_error_is_json_with_cors_and_no_detail(client, monkeypatch):
     assert r.status_code == 500
     assert r.headers.get("access-control-allow-origin") == ORIGIN
     assert r.headers.get("content-type", "").startswith("application/json")
-    assert r.json() == {"detail": "Internal server error"}
+    body = r.json()
+    # CM-009: generic message plus an error id; the traceback is only in the log under that id.
+    assert body["detail"] == "Internal server error" and set(body) == {"detail", "error_id"}
+    assert len(body["error_id"]) == 12 and body["error_id"].isalnum()
     assert "secret-internal-detail" not in r.text
 
 

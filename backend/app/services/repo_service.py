@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi import HTTPException
 
 from app.config import get_settings
+from app.errors import new_error_id
 from app.repo_paths import InvalidRepoId, InvalidRepoUrl, parse_github_url, repo_dir, repositories_root
 from app.services.file_service import RepoTooLarge, scan_repo, scan_repository
 from app.services.embedding_service import EmbeddingAuthError, generate_embedding
@@ -128,8 +129,9 @@ def clone_repository(repo_url: str) -> dict:
     except CloneFailed:
         raise HTTPException(status_code=502, detail=CLONE_FAILED) from None
     except OSError:
-        logger.exception("Clone of %s failed", repo.repo_id)
-        raise HTTPException(status_code=500, detail="Clone failed.") from None
+        error_id = new_error_id()
+        logger.exception("Clone of %s failed (error id %s)", repo.repo_id, error_id)
+        raise HTTPException(status_code=500, detail=f"Clone failed (error id {error_id}).") from None
     finally:
         _remove_tree(partial)
 
@@ -230,7 +232,7 @@ def index_repository(repo_path: str, on_progress=None):
 
                 except Exception as e:
 
-                    last_error = str(e)
+                    last_error = f"{type(e).__name__}: {str(e)[:200]}"
 
                     logger.warning("Skipping chunk from %s: %s", file_data["path"], type(e).__name__)
 

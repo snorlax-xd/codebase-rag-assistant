@@ -8,10 +8,16 @@ This middleware is installed *inside* CORS: the 500 gets the CORS headers, a JSO
 the server log only).
 """
 import logging
+import uuid
 
 from starlette.responses import JSONResponse
 
 logger = logging.getLogger("app.errors")
+
+
+def new_error_id() -> str:
+    """Short id that links a generic client-facing error to its log entry (CM-009)."""
+    return uuid.uuid4().hex[:12]
 
 
 class UnhandledErrorMiddleware:
@@ -34,8 +40,9 @@ class UnhandledErrorMiddleware:
         try:
             await self.app(scope, receive, tracking_send)
         except Exception:
-            logger.exception("Unhandled error on %s %s", scope.get("method"), scope.get("path"))
+            error_id = new_error_id()
+            logger.exception("Unhandled error %s on %s %s", error_id, scope.get("method"), scope.get("path"))
             if response_started:
                 raise
-            response = JSONResponse({"detail": "Internal server error"}, status_code=500)
+            response = JSONResponse({"detail": "Internal server error", "error_id": error_id}, status_code=500)
             await response(scope, receive, send)
