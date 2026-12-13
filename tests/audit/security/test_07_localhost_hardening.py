@@ -78,3 +78,33 @@ def test_no_vercel_origins_in_main():
     src = open(os.path.join(os.path.dirname(__file__), "..", "..", "..", "backend", "app", "main.py"),
                encoding="utf-8").read()
     assert "vercel" not in src.lower()
+
+
+# ------------------------------------------------- 2. DNS rebinding / Host header (CM-073)
+@pytest.mark.parametrize("host", ["localhost", "localhost:8000", "127.0.0.1", "127.0.0.1:8000"])
+def test_trusted_hosts_default_allowed(host, make_client):
+    r = make_client().get("/", headers={"Host": host})
+    evidence("host-allowed", host=host, status=r.status_code)
+    assert r.status_code == 200
+
+
+@pytest.mark.parametrize("host", ["evil.example", "evil.example:8000", "localhost.evil.example",
+                                  "127.0.0.1.nip.io", "0.0.0.0:8000"])
+def test_untrusted_host_rejected(host, make_client):
+    r = make_client().get("/", headers={"Host": host})
+    evidence("host-rejected", host=host, status=r.status_code, body=r.text[:40])
+    assert r.status_code == 400
+
+
+def test_untrusted_host_rejected_before_routes(make_client):
+    """A rebinding page would target state-changing routes; they must not run."""
+    r = make_client().post("/clone-repo", params={"repo_url": "x"}, headers={"Host": "evil.example"})
+    evidence("host-rejected-post", status=r.status_code, body=r.text[:60])
+    assert r.status_code == 400 and "Invalid GitHub" not in r.text
+
+
+def test_allowed_hosts_env_var(make_client):
+    c = make_client(ALLOWED_HOSTS="codemind.localhost")
+    new, old = c.get("/", headers={"Host": "codemind.localhost:8000"}), c.get("/", headers={"Host": "localhost"})
+    evidence("host-env", custom=new.status_code, default_host=old.status_code)
+    assert new.status_code == 200 and old.status_code == 400
