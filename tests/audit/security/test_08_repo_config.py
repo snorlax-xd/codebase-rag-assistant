@@ -37,3 +37,47 @@ def test_compose_has_no_ollama_leftovers():
 def test_root_requirements_txt_removed():
     assert not (ROOT / "requirements.txt").exists()
     assert (ROOT / "backend" / "requirements.txt").exists()  # the real one stays
+
+
+# ---------------------------------------------------------- 5. .env.example (CM-079)
+import re
+import subprocess
+
+import pytest
+
+ENV_EXAMPLES = {
+    "backend/.env.example": {"GOOGLE_API_KEY", "QDRANT_HOST", "QDRANT_PORT", "CORS_ORIGINS", "ALLOWED_HOSTS"},
+    "frontend/codemind-ai/.env.example": {"NEXT_PUBLIC_API_URL"},
+}
+PLACEHOLDER_KEY = "your-gemini-api-key-here"
+
+
+def _git_ignored(rel):
+    # exit 0 = ignored, 1 = not ignored; --no-index also checks paths that are tracked
+    return subprocess.run(["git", "check-ignore", "-q", "--no-index", rel], cwd=ROOT).returncode == 0
+
+
+@pytest.mark.parametrize("rel", list(ENV_EXAMPLES))
+def test_env_example_lists_variables_with_safe_values(rel):
+    path = ROOT / rel
+    assert path.exists(), f"{rel} missing"
+    pairs = dict(re.findall(r"^([A-Z_][A-Z0-9_]*)=(.*)$", path.read_text(encoding="utf-8"), re.M))
+    evidence("env-example", file=rel, names=sorted(pairs))
+    assert ENV_EXAMPLES[rel] <= set(pairs)
+    if "GOOGLE_API_KEY" in pairs:
+        assert pairs["GOOGLE_API_KEY"] == PLACEHOLDER_KEY
+    text = path.read_text(encoding="utf-8")
+    assert not re.search(r"AIza[0-9A-Za-z_-]{20,}", text)  # no real-looking Google key
+
+
+@pytest.mark.parametrize("rel", list(ENV_EXAMPLES))
+def test_env_example_is_not_git_ignored(rel):
+    assert not _git_ignored(rel), f"{rel} would not be committed"
+
+
+@pytest.mark.parametrize("rel", [".env", ".env.local", "backend/.env", "backend/.env.local",
+                                 "frontend/codemind-ai/.env", "frontend/codemind-ai/.env.local"])
+def test_real_env_files_are_git_ignored(rel):
+    ignored = _git_ignored(rel)
+    evidence("env-ignored", path=rel, ignored=ignored)
+    assert ignored
