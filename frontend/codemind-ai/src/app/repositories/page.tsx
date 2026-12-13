@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ElementType } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Search,
   Terminal,
+  Trash2,
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -22,7 +23,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
-import { cloneRepo, indexRepo } from "@/lib/api/client";
+import { cloneRepo, getIndexStatus, indexRepo } from "@/lib/api/client";
+import { INDEX_POLL_MS, repoViewFromStatus } from "@/lib/indexing";
 
 type RepoStatus = "synced" | "indexing" | "error" | "cloning";
 
@@ -82,10 +84,16 @@ function loadRepos(): Repo[] {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
 
-    return parsed.filter(isStoredRepo).map((repo) => ({
-      ...repo,
-      icon: Terminal,
-    }));
+    return parsed.filter(isStoredRepo).map((repo) =>
+      repo.status === "cloning"
+        ? {
+            ...repo,
+            status: "error" as RepoStatus,
+            error: "Adding was interrupted before indexing started. Re-index to retry.",
+            icon: Terminal,
+          }
+        : { ...repo, icon: Terminal }
+    );
   } catch {
     localStorage.removeItem(STORAGE_KEY);
     return [];
@@ -134,6 +142,68 @@ export default function RepositoriesPage() {
       repo.url.toLowerCase().includes(search.toLowerCase())
   );
 
+  const patchRepo = (name: string, patch: Partial<Repo>) => {
+    setRepos((prev) => {
+      const updated = prev.map((repo) => (repo.name === name ? { ...repo, ...patch } : repo));
+      saveRepos(updated);
+      return updated;
+    });
+  };
+
+  // Follow the backend's real index status while any card is indexing (CM-013, CM-086).
+  const indexingKey = repos
+    .filter((repo) => repo.status === "indexing")
+    .map((repo) => repo.name)
+    .join("\n");
+
+  useEffect(() => {
+    if (!indexingKey) return;
+    const names = indexingKey.split("\n");
+    let cancelled = false;
+
+    const poll = async () => {
+      for (const name of names) {
+        try {
+          const status = await getIndexStatus(name);
+          if (cancelled) return;
+          const view = repoViewFromStatus(status);
+          setRepos((prev) => {
+            const updated = prev.map((repo) =>
+              repo.name === name && repo.status === "indexing"
+                ? { ...repo, status: view.status, lastSync: view.lastSync, progress: view.progress, error: view.error }
+                : repo
+            );
+            saveRepos(updated);
+            return updated;
+          });
+        } catch {
+          // backend unreachable: keep the card as it is and try again next tick
+        }
+      }
+    };
+
+    poll();
+    const timer = setInterval(poll, INDEX_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [indexingKey]);
+
+  const removeRepo = (repo: Repo) => {
+    setRepos((prev) => {
+      const updated = prev.filter((item) => item.name !== repo.name);
+      saveRepos(updated);
+      return updated;
+    });
+    try {
+      if (localStorage.getItem(ACTIVE_REPO_KEY) === repo.name) {
+        localStorage.removeItem(ACTIVE_REPO_KEY);
+        window.dispatchEvent(new CustomEvent("codemind-active-repo-change", { detail: "" }));
+      }
+    } catch {}
+  };
+
   const openModal = () => {
     setModalOpen(true);
     setRepoUrl("");
@@ -181,11 +251,13 @@ export default function RepositoriesPage() {
     setModalStep("indexing");
     setActiveRepo(repoName);
 
+    // "cloning" (not "indexing") until the backend has accepted the run, so the status
+    // poll cannot pick up the result of an earlier run.
     const newRepo: Repo = {
       name: repoName,
       url: url.replace("https://", ""),
-      status: "indexing",
-      lastSync: "Indexing...",
+      status: "cloning",
+      lastSync: "Starting...",
       icon: Terminal,
     };
 
@@ -196,8 +268,9 @@ export default function RepositoriesPage() {
             repo.name === repoName
               ? {
                   ...repo,
-                  status: "indexing" as RepoStatus,
-                  lastSync: "Indexing...",
+                  status: "cloning" as RepoStatus,
+                  lastSync: "Starting...",
+                  error: undefined,
                 }
               : repo
           )
@@ -209,23 +282,9 @@ export default function RepositoriesPage() {
 
     try {
       await indexRepo(repoName);
+      // Accepted: from now on the polling effect follows the real progress.
+      patchRepo(repoName, { status: "indexing", lastSync: "Queued...", progress: 0, error: undefined });
       setModalStep("done");
-
-      setRepos((prev) => {
-        const updated = prev.map((repo) =>
-          repo.name === repoName
-            ? {
-                ...repo,
-                status: "synced" as RepoStatus,
-                lastSync: new Date().toLocaleString(),
-              }
-            : repo
-        );
-
-        saveRepos(updated);
-        return updated;
-      });
-
       setTimeout(() => {
         setModalOpen(false);
         setModalStep("idle");
@@ -233,21 +292,12 @@ export default function RepositoriesPage() {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Indexing failed";
       setModalStep("error");
-      setModalError(`Indexing started in background. Check back in a few minutes. (${msg})`);
-
-      setRepos((prev) => {
-        const updated = prev.map((repo) =>
-          repo.name === repoName
-            ? {
-                ...repo,
-                status: "indexing" as RepoStatus,
-                lastSync: "Indexing in background...",
-              }
-            : repo
-        );
-
-        saveRepos(updated);
-        return updated;
+      setModalError(`Indexing could not start: ${msg}`);
+      patchRepo(repoName, {
+        status: "error",
+        lastSync: new Date().toLocaleString(),
+        progress: undefined,
+        error: msg,
       });
     }
   };
@@ -257,53 +307,16 @@ export default function RepositoriesPage() {
 
     setActiveRepo(repo.name);
     setReIndexing(repo.name);
-
-    setRepos((prev) => {
-      const updated = prev.map((item) =>
-        item.name === repo.name
-          ? {
-              ...item,
-              status: "indexing" as RepoStatus,
-              lastSync: "Re-indexing...",
-            }
-          : item
-      );
-
-      saveRepos(updated);
-      return updated;
-    });
-
     try {
       await indexRepo(repo.name);
-
-      setRepos((prev) => {
-        const updated = prev.map((item) =>
-          item.name === repo.name
-            ? {
-                ...item,
-                status: "synced" as RepoStatus,
-                lastSync: new Date().toLocaleString(),
-              }
-            : item
-        );
-
-        saveRepos(updated);
-        return updated;
-      });
-    } catch {
-      setRepos((prev) => {
-        const updated = prev.map((item) =>
-          item.name === repo.name
-            ? {
-                ...item,
-                status: "indexing" as RepoStatus,
-                lastSync: "Indexing in background...",
-              }
-            : item
-        );
-
-        saveRepos(updated);
-        return updated;
+      // Accepted: from now on the polling effect follows the real progress.
+      patchRepo(repo.name, { status: "indexing", lastSync: "Queued...", progress: 0, error: undefined });
+    } catch (err: unknown) {
+      patchRepo(repo.name, {
+        status: "error",
+        lastSync: new Date().toLocaleString(),
+        progress: undefined,
+        error: err instanceof Error ? err.message : "Indexing could not start",
       });
     } finally {
       setReIndexing(null);
@@ -352,6 +365,12 @@ export default function RepositoriesPage() {
         {repos.length === 0 && (
           <p className="py-8 text-center text-sm text-on-surface-variant">
             No repositories added yet. Click Add Repository to get started.
+          </p>
+        )}
+
+        {repos.length > 0 && filteredRepos.length === 0 && (
+          <p className="py-8 text-center text-sm text-on-surface-variant">
+            No repositories match &quot;{search}&quot;.
           </p>
         )}
 
@@ -429,6 +448,7 @@ export default function RepositoriesPage() {
                     </p>
                   </div>
 
+                  <div className="flex items-center gap-1">
                   <Button
                     variant="ghost"
                     size="sm"
@@ -436,7 +456,7 @@ export default function RepositoriesPage() {
                       event.stopPropagation();
                       handleReIndex(repo);
                     }}
-                    disabled={reIndexing === repo.name || repo.status === "indexing"}
+                    disabled={reIndexing === repo.name || repo.status === "indexing" || repo.status === "cloning"}
                   >
                     {reIndexing === repo.name ? (
                       <Loader2 size={16} className="animate-spin" />
@@ -445,6 +465,20 @@ export default function RepositoriesPage() {
                     )}
                     RE-INDEX
                   </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    title="Remove from this list (the clone and its vectors stay on the backend)"
+                    aria-label={`Remove ${repo.name}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      removeRepo(repo);
+                    }}
+                    disabled={repo.status === "indexing" || repo.status === "cloning"}
+                  >
+                    <Trash2 size={16} />
+                  </Button>
+                  </div>
                 </div>
               </Card>
             </motion.div>
@@ -577,11 +611,7 @@ export default function RepositoriesPage() {
                 <div className="flex flex-col items-center gap-4 py-6">
                   <Loader2 size={32} className="animate-spin text-secondary" />
                   <p className="text-sm font-medium text-on-surface">
-                    Indexing started in background...
-                  </p>
-                  <p className="text-xs text-on-surface-variant">
-                    This may take 10-20 minutes for large repos. The repo card
-                    will update when done.
+                    Starting indexing...
                   </p>
                 </div>
               )}
@@ -590,7 +620,10 @@ export default function RepositoriesPage() {
                 <div className="flex flex-col items-center gap-4 py-6">
                   <CheckCircle2 size={32} className="text-secondary" />
                   <p className="text-sm font-medium text-on-surface">
-                    Repository added successfully!
+                    Repository added. Indexing runs in the background.
+                  </p>
+                  <p className="text-xs text-on-surface-variant">
+                    The repository card shows its progress and result.
                   </p>
                 </div>
               )}

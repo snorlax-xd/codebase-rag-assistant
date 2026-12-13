@@ -1,3 +1,5 @@
+import type { IndexStatus } from "@/lib/indexing";
+
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 export type ScannedFile = {
@@ -95,4 +97,10 @@ export async function createCollection() {
   });
   if (!res.ok) throw await errorFromResponse(res);
   return res.json();
+}
+
+export async function getIndexStatus(repoName: string): Promise<IndexStatus> {
+  const res = await fetch(`${BASE_URL}/index-status?repo_name=${encodeURIComponent(repoName)}`);
+  if (!res.ok) throw await errorFromResponse(res);
+  return res.json() as Promise<IndexStatus>;
 }
