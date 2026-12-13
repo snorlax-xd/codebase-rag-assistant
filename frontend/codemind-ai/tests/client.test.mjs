@@ -36,7 +36,7 @@ test("422 array detail is readable, not [object Object]", async () => {
     JSON.stringify({ detail: [{ type: "missing", loc: ["query", "query"], msg: "Field required" }] }),
     "application/json"
   );
-  const msg = await messageOf(searchCode("q"));
+  const msg = await messageOf(searchCode("q", "r"));
   assert.ok(!msg.includes("[object Object]"), msg);
   assert.match(msg, /Field required/);
   assert.match(msg, /query/);
@@ -54,12 +54,12 @@ test("plain-text 400 from the Host check keeps its text", async () => {
 
 test("empty error body falls back to the status code", async () => {
   respondWith(502, "", undefined);
-  assert.match(await messageOf(askQuestion("q")), /502/);
+  assert.match(await messageOf(askQuestion("q", "r")), /502/);
 });
 
 test("success still returns the parsed JSON", async () => {
   respondWith(200, JSON.stringify({ results: [1, 2] }), "application/json");
-  assert.deepEqual(await searchCode("q"), { results: [1, 2] });
+  assert.deepEqual(await searchCode("q", "r"), { results: [1, 2] });
 });
 
 
@@ -85,4 +85,13 @@ test("listRepoFiles and getRepoFile call the new endpoints (CM-032)", async () =
   assert.match(calls[0], /\/repo-files\?repo_name=owner__repo$/);
   assert.match(calls[1], /\/repo-file\?repo_name=owner__repo&path=a%20b%2Fc\.py$/);
   assert.ok(calls.every((u) => !u.includes("scan-repo")));
+});
+
+
+test("ask and search require a repository (CM-010)", async () => {
+  let called = false;
+  globalThis.fetch = async () => { called = true; return new Response("{}"); };
+  await assert.rejects(searchCode("q", null), /Select a repository first/);
+  await assert.rejects(askQuestion("q", ""), /Select a repository first/);
+  assert.equal(called, false);
 });

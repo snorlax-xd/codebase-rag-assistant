@@ -30,7 +30,7 @@ def test_unhandled_error_is_json_with_cors_and_no_detail(client, monkeypatch):
         raise Exception("Gemini API Error 400: secret-internal-detail C:\\Users\\x")
 
     monkeypatch.setattr(repo_service, "generate_embedding", boom)
-    r = client.get("/search", params={"query": "hello"}, headers={"Origin": ORIGIN})
+    r = client.get("/search", params={"query": "hello", "repo_name": "legit"}, headers={"Origin": ORIGIN})
     evidence("cm083-500", status=r.status_code, ct=r.headers.get("content-type"),
              acao=r.headers.get("access-control-allow-origin"), body=r.text[:120])
     assert r.status_code == 500

@@ -57,6 +57,8 @@ export async function askQuestion(
   repoName?: string | null,
   signal?: AbortSignal
 ) {
+  // Every question is scoped to one repository (CM-010); the UI never searches all repos.
+  if (!repoName) throw new Error("Select a repository first.");
   const res = await fetch(withRepoParam(`${BASE_URL}/ask?query=${encodeURIComponent(query)}`, repoName), {
     signal,
   });
@@ -65,6 +67,8 @@ export async function askQuestion(
 }
 
 export async function searchCode(query: string, repoName?: string | null) {
+  // Every question is scoped to one repository (CM-010); the UI never searches all repos.
+  if (!repoName) throw new Error("Select a repository first.");
   const res = await fetch(
     withRepoParam(`${BASE_URL}/search?query=${encodeURIComponent(query)}`, repoName)
   );

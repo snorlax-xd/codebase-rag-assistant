@@ -44,6 +44,22 @@ def _existing_repo(repo_name: str) -> Path:
         raise HTTPException(status_code=404, detail=NOT_CLONED) from None
 
 
+def _retrieval_scope(repo_name: str | None, all_repos: bool) -> str | None:
+    """Repository to search in (CM-010, decision D2): repo_name is required unless the
+    caller explicitly asks for every indexed repository with all_repos=true."""
+    if repo_name is None:
+        if all_repos:
+            return None
+        raise HTTPException(
+            status_code=400,
+            detail="Choose a repository (repo_name) or set all_repos=true to search every indexed repository.",
+        )
+    try:
+        return validate_repo_id(repo_name)
+    except InvalidRepoId:
+        raise HTTPException(status_code=400, detail=INVALID_ID) from None
+
+
 def _display_root(repo_id: str) -> str:
     """Path prefix shown to clients and stored in payloads (never the absolute path)."""
     return f"repositories/{repo_id}"
@@ -180,8 +196,10 @@ def get_index_status(repo_name: str = Query(..., min_length=1, max_length=200)):
 @router.get("/search")
 def search_code(
     query: str = Query(..., min_length=1, max_length=2000),
-    repo_name: str | None = Query(None, min_length=1, max_length=200)
+    repo_name: str | None = Query(None, min_length=1, max_length=200),
+    all_repos: bool = Query(False),
 ):
+    repo_name = _retrieval_scope(repo_name, all_repos)
     try:
         results = search_repository(query, repo_name=repo_name)
     except EmbeddingAuthError:
@@ -233,8 +251,10 @@ def _ask_sync(query: str, repo_name: str | None = None):
 @router.get("/ask")
 async def ask_question(
     query: str = Query(..., min_length=1, max_length=2000),
-    repo_name: str | None = Query(None, min_length=1, max_length=200)
+    repo_name: str | None = Query(None, min_length=1, max_length=200),
+    all_repos: bool = Query(False),
 ):
+    repo_name = _retrieval_scope(repo_name, all_repos)
     loop = asyncio.get_event_loop()
     try:
         result = await loop.run_in_executor(executor, _ask_sync, query, repo_name)

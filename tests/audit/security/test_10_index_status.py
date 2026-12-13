@@ -161,7 +161,7 @@ def test_search_and_ask_report_rejected_key_as_502(path, client, monkeypatch):
     monkeypatch.setattr(repo_service, "generate_embedding", rejected)
     from app.api import repo_api
     monkeypatch.setattr(repo_api, "generate_embedding", rejected)
-    r = client.get(path, params={"query": "hello"}, headers={"Origin": "http://localhost:3000"})
+    r = client.get(path, params={"query": "hello", "repo_name": "legit"}, headers={"Origin": "http://localhost:3000"})
     evidence("cm085-502", path=path, status=r.status_code, body=r.text[:200])
     assert r.status_code == 502
     assert "API key" in r.json()["detail"]
