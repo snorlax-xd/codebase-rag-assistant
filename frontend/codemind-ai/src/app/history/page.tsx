@@ -89,7 +89,7 @@ export default function HistoryPage() {
   }, []);
 
   useEffect(() => {
-    refresh();
+    queueMicrotask(refresh);
   }, [refresh]);
 
   // ── Listen for storage events from chat page saving sessions ──
@@ -109,14 +109,29 @@ export default function HistoryPage() {
     }, {});
   }, [sessions]);
 
-  const deleteSession = (id: string, event: React.MouseEvent) => {
+  // Deletes ask first and never leave the Chat page pointing at a deleted session (CM-093).
+  const forgetCurrentIf = (ids: Set<string>) => {
+    const current = localStorage.getItem(SESSION_KEY);
+    if (current && ids.has(current)) localStorage.removeItem(SESSION_KEY);
+  };
+
+  const deleteSession = (session: ChatSession, event: React.MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
+    if (!window.confirm(`Delete the session "${session.title}"? This cannot be undone.`)) return;
     setSessions((current) => {
-      const updated = current.filter((s) => s.id !== id);
+      const updated = current.filter((s) => s.id !== session.id);
       localStorage.setItem(HISTORY_KEY, JSON.stringify(updated));
       return updated;
     });
+    forgetCurrentIf(new Set([session.id]));
+  };
+
+  const clearAll = () => {
+    if (!window.confirm(`Delete all ${sessions.length} saved sessions? This cannot be undone.`)) return;
+    forgetCurrentIf(new Set(sessions.map((s) => s.id)));
+    localStorage.removeItem(HISTORY_KEY);
+    setSessions([]);
   };
 
   const openSession = (session: ChatSession) => {
@@ -135,8 +150,19 @@ export default function HistoryPage() {
           <p className="text-sm text-on-surface-variant">
             {sessions.length > 0
               ? `${sessions.length} session${sessions.length !== 1 ? "s" : ""} saved`
-              : "No sessions yet"}
+              : ""}
           </p>
+          <div className="flex items-center gap-2">
+          {sessions.length > 0 && (
+            <button
+              type="button"
+              onClick={clearAll}
+              className="flex items-center gap-1.5 rounded-lg border border-outline-variant px-3 py-1.5 text-xs text-on-surface-variant transition hover:border-tertiary/50 hover:text-tertiary"
+            >
+              <Trash2 size={12} />
+              Clear all
+            </button>
+          )}
           <button
             type="button"
             onClick={refresh}
@@ -145,6 +171,7 @@ export default function HistoryPage() {
             <RefreshCw size={12} />
             Refresh
           </button>
+          </div>
         </div>
 
         {sessions.length === 0 ? (
@@ -223,7 +250,7 @@ export default function HistoryPage() {
                           </span>
                           <button
                             type="button"
-                            onClick={(e) => deleteSession(session.id, e)}
+                            onClick={(e) => deleteSession(session, e)}
                             className="rounded p-1.5 text-on-surface-variant opacity-0 transition hover:bg-surface-variant hover:text-tertiary group-hover:opacity-100"
                             aria-label="Delete session"
                           >
