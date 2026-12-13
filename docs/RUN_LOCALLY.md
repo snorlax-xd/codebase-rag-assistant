@@ -48,6 +48,7 @@ These are optional environment variables for the backend process (see `backend/.
 | `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Browser origins allowed to call the API. POST/DELETE requests with any other `Origin` are rejected with 403 |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1` | `Host` header values the backend answers to. Any other value gets 400 |
 | `QDRANT_HOST` / `QDRANT_PORT` | `localhost` / `6333` | Qdrant location |
+| `QDRANT_API_KEY` | set by `start-all.ps1` | Qdrant API key. `start-all.ps1` creates 256 random bits once in `C:\cm-local\qdrant-api-key.txt` (readable only by your user, never in the repository, never printed) and gives it to Qdrant (`QDRANT__SERVICE__API_KEY`) and to the backend. Delete the file to rotate the key (then restart). |
 
 The frontend reads `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`). See `frontend/codemind-ai/.env.example`.
 

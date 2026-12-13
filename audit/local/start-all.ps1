@@ -54,8 +54,23 @@ function Wait-Port([int]$port, [int]$seconds) {
     return $false
 }
 
+# Qdrant API key (CM-052): 256 random bits, created once, kept only in C:\cm-local (never in the
+# repository, never printed). Qdrant requires it on every request; the backend gets it via
+# QDRANT_API_KEY. A DNS-rebinding page can reach 127.0.0.1:6333 but cannot know the key.
+$QdrantKeyFile = Join-Path $LocalRoot 'qdrant-api-key.txt'
+if (-not (Test-Path $QdrantKeyFile)) {
+    $bytes = New-Object byte[] 32
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $rng.GetBytes($bytes); $rng.Dispose()
+    -join ($bytes | ForEach-Object { $_.ToString('x2') }) | Set-Content -Path $QdrantKeyFile -Encoding ascii -NoNewline
+    # Readable by the current user only.
+    icacls $QdrantKeyFile /inheritance:r /grant:r "$($env:USERNAME):(R,W)" | Out-Null
+}
+$qdrantKey = (Get-Content $QdrantKeyFile -Raw).Trim()
+
 # 1. Qdrant
 Start-Owned 'qdrant' $QdrantExe @() $QdrantData @{
+    'QDRANT__SERVICE__API_KEY'       = $qdrantKey
     'QDRANT__SERVICE__HOST'          = $BindHost
     'QDRANT__STORAGE__STORAGE_PATH'  = (Join-Path $QdrantData 'storage')
     'QDRANT__STORAGE__SNAPSHOTS_PATH'= (Join-Path $QdrantData 'snapshots')
@@ -70,9 +85,10 @@ Start-Owned 'backend' $VenvPython @('-m','uvicorn','app.main:app','--host',$Bind
     'GOOGLE_API_KEY' = $key
     'QDRANT_HOST'    = 'localhost'
     'QDRANT_PORT'    = '6333'
+    'QDRANT_API_KEY' = $qdrantKey
     'PYTHONUNBUFFERED' = '1'
 }
-Remove-Variable key
+Remove-Variable key, qdrantKey
 Write-Host "backend GOOGLE_API_KEY: $keyKind"
 if (-not (Wait-Port 8000 90)) { Write-Host 'backend did not open 8000 within 90s - see logs' -ForegroundColor Red; exit 1 }
 

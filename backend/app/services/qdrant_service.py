@@ -5,10 +5,22 @@ import uuid
 import os
 
 
-client = QdrantClient(
-    host=os.getenv("QDRANT_HOST", "localhost"),
-    port=int(os.getenv("QDRANT_PORT", 6333))
-)
+def _make_client() -> QdrantClient:
+    """Qdrant client for the local server (CM-052).
+
+    QDRANT_API_KEY is sent with every request when set (start-all.ps1 sets it). https=False
+    is explicit: qdrant-client switches to https whenever an api_key is given, and the
+    local server listens on plain http on 127.0.0.1.
+    """
+    return QdrantClient(
+        host=os.getenv("QDRANT_HOST", "localhost"),
+        port=int(os.getenv("QDRANT_PORT", "6333")),
+        api_key=os.getenv("QDRANT_API_KEY") or None,
+        https=False,
+    )
+
+
+client = _make_client()
 
 COLLECTION_NAME = "codebase_chunks"
 EMBEDDING_DIM = 3072
