@@ -72,12 +72,13 @@ def _empty_parse() -> dict[str, Any]:
     return {"functions": [], "classes": []}
 
 
-def scan_repo(repo_path: str, display_root: str | None = None) -> ScanResult:
+def scan_repo(repo_path: str, display_root: str | None = None, read_content: bool = True) -> ScanResult:
     """Walk a repository without ever following links or junctions, within the limits.
 
     `path` in each result is `display_root/<relative path>` when display_root is given,
     so absolute server paths never reach clients or stored payloads.
     Raises RepoTooLarge when the file count or total size limit is exceeded.
+    read_content=False only applies the limits (used to check a fresh clone).
     """
     settings = get_settings()
     max_files = settings.max_scan_files
@@ -128,7 +129,7 @@ def scan_repo(repo_path: str, display_root: str | None = None) -> ScanResult:
                 raise RepoTooLarge(f"Repository is larger than {max_total} bytes (MAX_REPO_BYTES).")
 
             file_extension = os.path.splitext(entry.name)[1]
-            if file_extension not in SUPPORTED_EXTENSIONS:
+            if not read_content or file_extension not in SUPPORTED_EXTENSIONS:
                 continue
 
             file_data: dict[str, Any] = {

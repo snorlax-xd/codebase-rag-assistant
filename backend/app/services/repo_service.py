@@ -1,10 +1,17 @@
-from git import Repo
-from git.exc import GitCommandError
-from fastapi import HTTPException
+import logging
 import os
+import shutil
+import stat
+import subprocess
+import sys
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-from app.services.file_service import scan_repository
+from fastapi import HTTPException
+
+from app.config import get_settings
+from app.repo_paths import InvalidRepoId, InvalidRepoUrl, parse_github_url, repo_dir, repositories_root
+from app.services.file_service import RepoTooLarge, scan_repo, scan_repository
 from app.services.embedding_service import EmbeddingAuthError, generate_embedding
 from app.services.qdrant_service import (
     create_collection,
@@ -12,75 +19,121 @@ from app.services.qdrant_service import (
     search_similar_chunks
 )
 
-REPO_BASE_PATH = "repositories"
+logger = logging.getLogger("app.clone")
 
 executor = ThreadPoolExecutor(max_workers=4)
 
+# Never handed to git (defence in depth; the URL is validated before git runs).
+_SECRET_ENV = ("GOOGLE_API_KEY", "QDRANT_API_KEY", "ADMIN_TOKEN", "CM_REAL_KEY")
+CLONE_FAILED = ("Git clone failed: the repository may not exist, may be private, "
+                "or GitHub could not be reached.")
 
-def clone_repository(repo_url: str):
 
-    os.makedirs(REPO_BASE_PATH, exist_ok=True)
+class CloneFailed(Exception):
+    """git exited with an error; details are logged, never returned."""
 
-    # Better validation
-    if not repo_url.startswith("https://github.com/"):
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid GitHub repository URL"
-        )
 
-    # Handle trailing slash properly
-    repo_name = (
-        repo_url.rstrip("/")
-        .split("/")[-1]
-        .replace(".git", "")
-    )
+class CloneTimeout(Exception):
+    """git did not finish within GIT_CLONE_TIMEOUT_SECONDS."""
 
-    local_path = os.path.join(REPO_BASE_PATH, repo_name)
 
-    # If repo already exists
-    if os.path.exists(local_path):
-        return {
-            "status": "already_exists",
-            "path": local_path
-        }
-
+def _kill_tree(proc: subprocess.Popen) -> None:
+    """Kill git and its helpers (git-remote-https) so nothing keeps writing."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                       capture_output=True, check=False)
+    else:
+        try:
+            os.killpg(proc.pid, 9)
+        except OSError:
+            proc.kill()
     try:
+        proc.communicate(timeout=10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
 
-        Repo.clone_from(
-            repo_url,
-            local_path,
-            depth=1
-        )
 
-    except GitCommandError as e:
+def _run_git_clone(clone_url: str, dest: str, timeout: int) -> None:
+    """Shallow clone with a hard timeout (GitPython cannot time out on Windows: its
+    kill_after_timeout is unsupported there) and without GitPython's %VAR% expansion."""
+    argv = [
+        "git",
+        "-c", "core.symlinks=false",          # links become plain files (CM-053)
+        "-c", "core.protectNTFS=true",
+        "-c", "protocol.allow=never",         # only https, no ext::, file::, ssh
+        "-c", "protocol.https.allow=always",
+        "clone", "--depth", "1", "--single-branch", "--no-tags", "--quiet",
+        "--", clone_url, dest,
+    ]
+    env = {k: v for k, v in os.environ.items() if k not in _SECRET_ENV}
+    env.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
+    windows = sys.platform == "win32"
+    proc = subprocess.Popen(
+        argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if windows else 0,
+        start_new_session=not windows,
+    )
+    try:
+        _, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_tree(proc)
+        raise CloneTimeout() from None
+    if proc.returncode != 0:
+        first = (err or b"").decode("utf-8", "replace").strip().splitlines()[:1]
+        logger.warning("git clone failed (exit %s): %s", proc.returncode, first[0] if first else "")
+        raise CloneFailed()
 
-        print("========== GIT CLONE ERROR ==========")
-        print("STDERR:", e.stderr)
-        print("STDOUT:", e.stdout)
-        print("STATUS:", e.status)
-        print("COMMAND:", e.command)
-        print("=====================================")
 
+def _remove_tree(path: str) -> None:
+    """Delete a directory tree; .git objects are read-only on Windows."""
+    def _force(func, target, _exc):
+        os.chmod(target, stat.S_IWRITE)
+        func(target)
+    if os.path.lexists(path):
+        shutil.rmtree(path, onerror=_force)
+
+
+def clone_repository(repo_url: str) -> dict:
+    """Clone https://github.com/<owner>/<repo> into repositories/<owner__repo> (CM-006, CM-078).
+
+    The URL is parsed strictly before anything touches the disk (CM-099); the clone runs
+    into a temporary directory that is checked against the size limits (CM-005) and only
+    then renamed into place; any partial directory is removed. Error responses are
+    generic; details go to the log only (CM-009).
+    """
+    try:
+        repo = parse_github_url(repo_url)
+        target = repo_dir(repo.repo_id, must_exist=False)
+    except (InvalidRepoUrl, InvalidRepoId) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+
+    if target.exists():
+        return {"status": "already_exists", "repo_id": repo.repo_id}
+
+    root = repositories_root()
+    root.mkdir(parents=True, exist_ok=True)
+    partial = os.path.join(str(root), f".partial-{uuid.uuid4().hex}")
+    settings = get_settings()
+    try:
+        _run_git_clone(repo.clone_url, partial, settings.clone_timeout_seconds)
+        scan_repo(partial, read_content=False)  # raises RepoTooLarge
+        os.replace(partial, target)
+    except CloneTimeout:
         raise HTTPException(
-            status_code=400,
-            detail=f"Git clone failed: {e.stderr}"
-        )
+            status_code=504,
+            detail=f"Clone timed out after {settings.clone_timeout_seconds} s (GIT_CLONE_TIMEOUT_SECONDS).",
+        ) from None
+    except RepoTooLarge as error:
+        raise HTTPException(status_code=413, detail=str(error)) from None
+    except CloneFailed:
+        raise HTTPException(status_code=502, detail=CLONE_FAILED) from None
+    except OSError:
+        logger.exception("Clone of %s failed", repo.repo_id)
+        raise HTTPException(status_code=500, detail="Clone failed.") from None
+    finally:
+        _remove_tree(partial)
 
-    except Exception as e:
-
-        print("========== UNKNOWN ERROR ==========")
-        print(str(e))
-        print("===================================")
-
-        raise HTTPException(
-            status_code=500,
-            detail=f"Unexpected error during clone: {str(e)}"
-        )
-
-    return {
-        "status": "cloned",
-        "path": local_path
-    }
+    return {"status": "cloned", "repo_id": repo.repo_id}
 
 
 def split_text(text, max_chars=2000):

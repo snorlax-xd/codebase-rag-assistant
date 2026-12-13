@@ -113,7 +113,7 @@ def test_allowed_hosts_env_var(make_client):
 # ------------------------------------------- 3. Cross-site non-GET requests (CM-074)
 # POST /clone-repo with repo_url "x" is always refused by the route itself (400 "Invalid GitHub
 # repository URL"), so "reached the route" is visible without any clone or side effect.
-REACHED = "Invalid GitHub repository URL"
+REACHED = "Only https://github.com/"  # 400 from clone URL validation = the route ran
 
 
 @pytest.mark.parametrize("origin", ["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:3000/"])

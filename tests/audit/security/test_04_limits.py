@@ -8,18 +8,14 @@ import pytest
 from conftest import BACKEND, evidence, file_service, repo_service
 
 
-def test_code_clone_call_has_no_timeout_or_size_limit():
-    src = inspect.getsource(repo_service.clone_repository)
-    call = re.search(r"Repo\.clone_from\((.*?)\)", src, re.S).group(1)
-    import git
-    from git.repo.base import Repo
-    sig = str(inspect.signature(Repo.clone_from))
-    exec_sig = str(inspect.signature(git.cmd.Git.execute))
-    evidence("clone-call", clone_from_args=" ".join(call.split()), gitpython=git.__version__,
-             clone_from_signature=sig, execute_has_kill_after_timeout="kill_after_timeout" in exec_sig)
-    # Facts at 334fd2b: only depth=1 is passed; no kill_after_timeout, no --filter, no size check.
-    assert "kill_after_timeout" not in call and "timeout" not in call
-    assert "filter" not in call and "max" not in call.lower()
+def test_clone_runs_with_a_timeout_and_without_gitpython_clone_from():
+    """CM-005 (was a context test on 334fd2b: Repo.clone_from(url, path, depth=1) with no
+    timeout). GitPython's kill_after_timeout is unsupported on Windows, so the clone now
+    runs git in a subprocess with communicate(timeout=...)."""
+    src = inspect.getsource(repo_service._run_git_clone) + inspect.getsource(repo_service.clone_repository)
+    evidence("clone-call", uses_clone_from="clone_from" in src, has_timeout="timeout=timeout" in src)
+    assert "clone_from" not in src
+    assert "communicate(timeout=timeout)" in src and "clone_timeout_seconds" in src
 
 
 def test_config_limits_exist_and_are_read_through_get_settings():

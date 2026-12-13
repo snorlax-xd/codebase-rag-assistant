@@ -1,9 +1,12 @@
-"""Test 6 - GitPython 3.1.50 advisories reachable through the app's clone call (CM-064).
+"""Test 6 - GitPython advisories and the app's clone call (CM-064).
 
-The app calls Repo.clone_from(repo_url, local_path, depth=1) (repo_service.py:48-52).
-Here the *real* GitPython code runs; only git.cmd.Git.execute (the process launch) is
-replaced by a stub that records the argv and raises. No git process, no network.
-Per-advisory reachability analysis is in audit/06_SEC_REPO_HANDLING.md section 6.
+On 334fd2b the app called Repo.clone_from(repo_url, local_path, depth=1), so GitPython's
+URL handling (GHSA-rwj8: %VAR% / $VAR expansion into git's argv) was reachable. Since
+Section A1 the app no longer uses GitPython to clone: the URL is parsed strictly
+(repo_paths.parse_github_url) and git runs in a subprocess with a fixed argv. These tests
+capture that argv at subprocess.Popen (nothing runs). The library-level tests at the end
+still exercise GitPython itself and stay xfail until Section B (CM-064) upgrades or removes it.
+Per-advisory reachability analysis is in audit/06_SEC_REPO_HANDLING.md section 7.
 """
 import git
 import pytest
@@ -19,18 +22,20 @@ class Captured(Exception):
 def capture_git_argv(ws, monkeypatch):
     seen = []
 
-    def fake_execute(self, command, *args, **kwargs):
-        seen.append(list(command))
+    def fake_popen(argv, **kwargs):
+        seen.append(list(argv))
         raise Captured("git not executed (audit stub)")
 
-    monkeypatch.setattr(git.cmd.Git, "execute", fake_execute)
+    monkeypatch.setattr(repo_service.subprocess, "Popen", fake_popen)
     return seen
 
 
 def _clone_argv(url, seen):
     try:
         repo_service.clone_repository(url)
-    except Exception as e:  # clone_repository wraps everything in HTTPException
+    except Captured:
+        outcome = "git started"
+    except Exception as e:  # HTTPException for rejected URLs
         outcome = getattr(e, "detail", repr(e))
     else:
         outcome = "returned"
@@ -38,38 +43,37 @@ def _clone_argv(url, seen):
     return (clone_cmds[-1] if clone_cmds else None), outcome
 
 
-@pytest.mark.xfail(reason="CM-064 / GHSA-rwj8-pgh3-r573 reachable on 334fd2b: env vars in the clone URL "
-                          "are expanded by Git.polish_url (git/cmd.py:921)", strict=True)
 @pytest.mark.parametrize("token", ["%CM_AUDIT_FAKE_ENV%", "$CM_AUDIT_FAKE_ENV", "${CM_AUDIT_FAKE_ENV}"])
 def test_clone_url_env_vars_not_expanded(token, capture_git_argv, monkeypatch):
+    """GHSA-rwj8 (fixed for the app in A1; was xfail: expanded by Git.polish_url)."""
     monkeypatch.setenv("CM_AUDIT_FAKE_ENV", "FAKE-ENV-SECRET-123")
     argv, outcome = _clone_argv(f"https://github.com/{token}/repo", capture_git_argv)
-    evidence("gitpython-expandvars", token=token, git_argv=argv, app_outcome=outcome)
-    assert argv is not None
-    assert "FAKE-ENV-SECRET-123" not in " ".join(argv)
+    evidence("clone-expandvars", token=token, git_argv=argv, app_outcome=outcome)
+    assert argv is None, "a URL with an environment-variable token never reaches git"
 
 
-def test_api_key_env_var_reaches_git_argv(capture_git_argv):
-    """The backend process holds GOOGLE_API_KEY (dummy here). Show where it would go."""
+def test_api_key_env_var_never_reaches_git_argv(capture_git_argv):
+    """Was a context test on 334fd2b showing the backend key inside git's argv."""
     argv, outcome = _clone_argv("https://github.com/%GOOGLE_API_KEY%/repo", capture_git_argv)
-    evidence("gitpython-expandvars-apikey", git_argv=argv, app_outcome=outcome)
-    assert argv is not None and "dummy-not-a-real-key" in " ".join(argv)
+    evidence("clone-expandvars-apikey", git_argv=argv, app_outcome=outcome)
+    assert argv is None
 
 
-def test_url_is_passed_after_double_dash_and_no_unsafe_options(capture_git_argv):
-    argv, _ = _clone_argv("https://github.com/owner/repo --upload-pack=calc", capture_git_argv)
-    evidence("gitpython-argv-shape", git_argv=argv)
+def test_url_is_passed_after_double_dash_and_no_caller_options(capture_git_argv):
+    argv, outcome = _clone_argv("https://github.com/owner/repo --upload-pack=calc", capture_git_argv)
+    assert argv is None, "URLs with spaces are rejected"
+    argv, _ = _clone_argv("https://github.com/owner/repo", capture_git_argv)
+    evidence("clone-argv-shape", git_argv=argv[:-1])
     i = argv.index("--")
-    assert argv[i + 1].startswith("https://github.com/")
-    assert not any(a.startswith(("--upload-pack", "-u", "--config", "-c", "--template",
-                                 "--separate-git-dir")) for a in argv[:i])
+    assert argv[i + 1] == "https://github.com/owner/repo.git"
+    assert not any(a.startswith(("--upload-pack", "-u", "--config", "--template", "--separate-git-dir"))
+                   for a in argv[:i])
 
 
-def test_backslashes_in_url_become_slashes_but_target_path_keeps_them(capture_git_argv):
-    argv, _ = _clone_argv("https://github.com/owner/x\\..\\..\\newdir", capture_git_argv)
-    i = argv.index("--")
-    evidence("gitpython-polish", url_sent_to_git=argv[i + 1], target_path=argv[i + 2])
-    assert "\\" not in argv[i + 1] and argv[i + 2].endswith("x\\..\\..\\newdir")
+def test_backslash_urls_are_rejected(capture_git_argv):
+    argv, outcome = _clone_argv("https://github.com/owner/x\\..\\..\\newdir", capture_git_argv)
+    evidence("clone-backslash", git_argv=argv, app_outcome=outcome)
+    assert argv is None
 
 
 @pytest.mark.xfail(reason="CM-064 confirmed: GitPython 3.1.50 < 3.2.1 (minimum version fixing all "
