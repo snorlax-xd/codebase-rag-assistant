@@ -5,10 +5,9 @@ URL handling (GHSA-rwj8: %VAR% / $VAR expansion into git's argv) was reachable. 
 Section A1 the app no longer uses GitPython to clone: the URL is parsed strictly
 (repo_paths.parse_github_url) and git runs in a subprocess with a fixed argv. These tests
 capture that argv at subprocess.Popen (nothing runs). The library-level tests at the end
-still exercise GitPython itself and stay xfail until Section B (CM-064) upgrades or removes it.
+were removed with GitPython in Section B (CM-064).
 Per-advisory reachability analysis is in audit/06_SEC_REPO_HANDLING.md section 7.
 """
-import git
 import pytest
 
 from conftest import evidence, repo_service
@@ -76,40 +75,14 @@ def test_backslash_urls_are_rejected(capture_git_argv):
     assert argv is None
 
 
-@pytest.mark.xfail(reason="CM-064 confirmed: GitPython 3.1.50 < 3.2.1 (minimum version fixing all "
-                          "33 GHSA advisories listed by OSV on 2026-12-13)", strict=True)
-def test_gitpython_version_has_no_known_advisories():
-    from packaging.version import Version
-    evidence("gitpython-version", installed=git.__version__, minimum_fixed="3.2.1")
-    assert Version(git.__version__) >= Version("3.2.1")
-
-
-# GHSA-239g-whfq-7xj9: Repo.__init__ (called at the end of _clone) can pick tracked
-# root files (HEAD, objects/, refs/) as the git dir. Real local clone, file:// only.
-@pytest.mark.xfail(reason="CM-064 / GHSA-239g-whfq-7xj9 reachable on 334fd2b: clone_from's Repo() adopts the "
-                          "working tree as git_dir (code-exec sink - hooks - not used by the app)", strict=True)
-def test_cloned_repo_git_dir_is_the_real_dot_git(ws):
-    import subprocess
-    from git import Repo
-
-    src = ws.tmp / "impersonator"
-    src.mkdir()
-    g = ["git", "-c", "user.name=audit", "-c", "user.email=audit@example.invalid", "-c", "init.defaultBranch=main"]
-    subprocess.run(g + ["init", "-q"], cwd=src, check=True)
-    (src / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
-    for d in ("objects", "refs"):
-        (src / d).mkdir()
-        (src / d / "keep").write_text("x\n", encoding="utf-8")
-    (src / "readme.md").write_text("hi\n", encoding="utf-8")
-    subprocess.run(g + ["add", "-A"], cwd=src, check=True)
-    subprocess.run(g + ["commit", "-q", "-m", "fake git dir at root"], cwd=src, check=True)
-    dest = ws.repos / "impersonated"
-    outcome = "ok"
-    try:
-        repo = Repo.clone_from("file:///" + str(src).replace("\\", "/"), str(dest), depth=1)
-        git_dir = repo.git_dir
-    except Exception as e:  # what the app would turn into a 500
-        outcome, git_dir = f"{type(e).__name__}: {str(e)[:160]}", None
-    evidence("gitpython-gitdir-impersonation", outcome=outcome, git_dir=git_dir,
-             expected=str(dest / ".git"))
-    assert git_dir is not None and git_dir.endswith(".git")
+def test_gitpython_is_not_a_dependency():
+    """CM-064 (Section B, user decision 2026-12-13): the app clones with a git subprocess
+    (Section A1), so GitPython was removed instead of upgraded; none of its 30+ advisories
+    can apply. The two library-level xfail tests that exercised GitPython 3.1.50 went with it."""
+    import importlib.util
+    from conftest import BACKEND
+    requirements = (BACKEND / "requirements.txt").read_text(encoding="utf-8").lower()
+    assert "gitpython" not in requirements
+    assert importlib.util.find_spec("git") is None
+    app_sources = "".join(p.read_text(encoding="utf-8") for p in (BACKEND / "app").rglob("*.py"))
+    assert "from git " not in app_sources and "import git" not in app_sources

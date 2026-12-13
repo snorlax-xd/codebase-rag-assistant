@@ -172,17 +172,21 @@ def malicious_source(ws):
     return src
 
 
-def _clone(src, dest, extra):
-    from git import Repo
+def _clone(src, dest, config=()):
+    """Local clone with plain git (GitPython was removed in Section B)."""
     url = "file:///" + str(src).replace("\\", "/")
-    Repo.clone_from(url, str(dest), depth=1, **extra)
+    args = ["git"]
+    for item in config:
+        args += ["-c", item]
+    r = subprocess.run(args + ["clone", "-q", "--depth", "1", url, str(dest)], capture_output=True, text=True)
+    assert r.returncode == 0, f"git clone failed: {r.stderr}"
 
 
 def test_clone_with_effective_git_config_materializes_symlink_as_plain_file(malicious_source, ws):
     eff = subprocess.run(["git", "config", "--get", "core.symlinks"], cwd=str(ws.tmp),
                          capture_output=True, text=True).stdout.strip()
     dest = ws.repos / "cloned_default"
-    _clone(malicious_source, dest, {})
+    _clone(malicious_source, dest)
     files, leaked = _scan(dest)
     evidence("git-clone-default", effective_core_symlinks=eff or "(unset)",
              notes_is_link=os.path.islink(dest / "notes.md"),
@@ -199,9 +203,7 @@ def test_clone_with_core_symlinks_true_does_not_leak(malicious_source, ws):
     except OSError as e:
         pytest.skip(f"NOT TESTABLE here: symlinks not permitted: {e!r}")
     dest = ws.repos / "cloned_symlinks"
-    # GitPython blocks `config=` (-c) as unsafe; pass the setting through git's env instead.
-    _clone(malicious_source, dest, {"env": {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.symlinks",
-                                            "GIT_CONFIG_VALUE_0": "true"}})
+    _clone(malicious_source, dest, ["core.symlinks=true"])
     files, leaked = _scan(dest)
     evidence("git-clone-symlinks-true", notes_is_link=os.path.islink(dest / "notes.md"), leaked=leaked)
     if os.path.islink(dest / "notes.md"):
