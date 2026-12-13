@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.config import get_settings
-from app.parsers.tree_sitter_parser import parse_python_code
+from app.services.chunker import chunk_file
 from app.services.secret_filter import IGNORED_DIRECTORIES, redact_secrets, sensitive_reason
 
 _REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
@@ -67,10 +67,6 @@ def _entry_is_link(entry: os.DirEntry) -> bool:
     except OSError:
         return True
     return bool(getattr(st, "st_file_attributes", 0) & _REPARSE_POINT)
-
-
-def _empty_parse() -> dict[str, Any]:
-    return {"functions": [], "classes": []}
 
 
 def scan_repo(repo_path: str, display_root: str | None = None, read_content: bool = True) -> ScanResult:
@@ -148,7 +144,7 @@ def scan_repo(repo_path: str, display_root: str | None = None, read_content: boo
                 "size": size,
             }
             if size > max_file:
-                file_data["parsed"] = _empty_parse()
+                file_data["chunks"] = []
                 result.skipped.append({"path": file_data["path"], "reason": "too large"})
                 result.files.append(file_data)
                 continue
@@ -156,12 +152,12 @@ def scan_repo(repo_path: str, display_root: str | None = None, read_content: boo
                 with open(entry.path, "r", encoding="utf-8-sig") as source_file:
                     source_code = source_file.read()
             except UnicodeDecodeError:
-                file_data["parsed"] = _empty_parse()
+                file_data["chunks"] = []
                 result.skipped.append({"path": file_data["path"], "reason": "not UTF-8"})
                 result.files.append(file_data)
                 continue
             except OSError:
-                file_data["parsed"] = {**_empty_parse(), "error": "unreadable"}
+                file_data["chunks"] = []
                 result.skipped.append({"path": file_data["path"], "reason": "unreadable"})
                 result.files.append(file_data)
                 continue
@@ -171,23 +167,8 @@ def scan_repo(repo_path: str, display_root: str | None = None, read_content: boo
             if secrets:
                 file_data["secrets_redacted"] = secrets
             file_data["content"] = source_code
-            if file_extension == ".py":
-                # Deep parse: extract individual functions and classes
-                file_data["parsed"] = parse_python_code(source_code)
-            else:
-                # For all other languages: the whole file is one chunk
-                file_data["parsed"] = {
-                    "functions": [
-                        {
-                            "type": "raw",
-                            "name": entry.name,
-                            "content": source_code,
-                            "start_line": 1,
-                            "end_line": source_code.count("\n") + 1,
-                        }
-                    ],
-                    "classes": [],
-                }
+            # Pieces per language with their own line ranges (CM-033).
+            file_data["chunks"] = chunk_file(source_code, file_data["language"], entry.name)
             result.files.append(file_data)
         # Depth-first, in name order.
         stack.extend(reversed(subdirs))

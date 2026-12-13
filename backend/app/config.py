@@ -83,6 +83,9 @@ class Settings:
         self.ask_deadline_seconds = _float_env("ASK_DEADLINE_SECONDS", 40)
 
         self.max_context_chars = _int_env("MAX_CONTEXT_CHARS", 12000)
+        # Chunking (CM-033): piece size and the lines shared by consecutive windows.
+        self.chunk_max_chars = _int_env("CHUNK_MAX_CHARS", 2000)
+        self.chunk_overlap_lines = _int_env("CHUNK_OVERLAP_LINES", 2)
         self.generation_max_retries = _int_env("GENERATION_MAX_RETRIES", 3)
         self.generation_max_output_tokens = _int_env("GENERATION_MAX_OUTPUT_TOKENS", 1024)
 

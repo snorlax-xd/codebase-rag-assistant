@@ -165,27 +165,6 @@ def clone_repository(repo_url: str) -> dict:
     return {"status": "cloned", "repo_id": repo.repo_id}
 
 
-def split_text(text, max_chars=2000):
-
-    lines = text.splitlines(keepends=True)
-
-    chunks = []
-    current = ""
-
-    for line in lines:
-
-        if len(current) + len(line) > max_chars and current:
-            chunks.append(current)
-            current = ""
-
-        current += line
-
-    if current:
-        chunks.append(current)
-
-    return chunks if chunks else [text]
-
-
 def _paths(batch: list[tuple[str, dict, str]]) -> str:
     """Files a batch came from, for log lines (paths only, never content)."""
     paths = sorted({payload["path"] for _, payload, _ in batch})
@@ -265,13 +244,9 @@ def index_repository(repo_path: str, on_progress=None):
     report(0)
 
     for file_index, file_data in enumerate(scanned_files, start=1):
-        parsed_data = file_data.get("parsed", {})
         position = 0  # piece number within the file, part of the point id
-        for chunk in parsed_data.get("functions", []) + parsed_data.get("classes", []):
-            content = chunk.get("content", "")
-            if not content.strip():
-                continue
-            for text_chunk in split_text(content):
+        for chunk in file_data.get("chunks", []):  # already sized by the chunker (CM-033)
+            for text_chunk in [chunk["content"]]:
                 if contains_redaction(text_chunk):
                     # The chunk contained a secret-looking value: never embedded (CM-030).
                     counts["secret"] += 1
@@ -283,7 +258,8 @@ def index_repository(repo_path: str, on_progress=None):
                     "repo_name": repo_name,
                     "path": file_data["path"],
                     "content": text_chunk,
-                    "parsed": chunk,
+                    # Piece metadata without the content (it is stored once, above).
+                    "parsed": {k: chunk[k] for k in ("type", "name", "start_line", "end_line")},
                 }, point_id(repo_name, file_data["path"], position, text_chunk)))
                 if len(pending) >= batch_size:
                     flush()
