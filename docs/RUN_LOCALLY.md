@@ -4,9 +4,9 @@
 
 ## One-time setup
 The setup is done once, from the repo root; details and versions are in `audit/03c_LOCAL_BASELINE.md`.
-- **Python 3.11 venv** in `backend\.venv`, with `backend\requirements.txt` installed. For tests, also install `backend\requirements-dev.txt`.
+- **Python 3.11 venv** in `backend\.venv`, installed from the hash-checked lockfile: `uv pip install --python backend\.venv\Scripts\python.exe -r backend\requirements.lock`. For tests, also `-r backend\requirements-dev.txt`. (`backend\requirements.txt` lists only the direct dependencies; see its header for regenerating the lockfile.)
 - **Frontend dependencies:** `npm ci` in `frontend\codemind-ai`.
-- **Qdrant** for Windows at `C:\qdrant\qdrant.exe`. Its data goes to `C:\cm-local\qdrant\storage`.
+- **Qdrant 1.20.3** for Windows at `C:\qdrant\qdrant.exe` (`start-all.ps1` refuses other versions than 1.20.x: the server must match `qdrant-client` 1.20.x, CM-018). Its data goes to `C:\cm-local\qdrant\storage`.
 
 ## Start, check, stop
 From the repo root in PowerShell:

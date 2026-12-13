@@ -19,6 +19,13 @@ if ($busy) {
 foreach ($req in $QdrantExe, $VenvPython, (Join-Path $FrontendDir 'node_modules\next\dist\bin\next')) {
     if (-not (Test-Path $req)) { Write-Host "Missing: $req" -ForegroundColor Red; exit 1 }
 }
+# The server must match qdrant-client (backend\requirements.txt): same major, minor 20 (CM-018).
+$ExpectedQdrant = '1.20.'
+$qdrantVersion = (& $QdrantExe --version 2>$null | Select-Object -First 1)
+if (-not ("$qdrantVersion" -match "qdrant $([regex]::Escape($ExpectedQdrant))")) {
+    Write-Host "Qdrant $ExpectedQdrant x required (qdrant-client 1.20.x); found: $qdrantVersion" -ForegroundColor Red
+    exit 1
+}
 
 # Run a process with temporary environment variables; restore the caller's env afterwards.
 function Start-Owned([string]$name, [string]$exe, [string[]]$argList, [string]$workDir, [hashtable]$envVars) {
