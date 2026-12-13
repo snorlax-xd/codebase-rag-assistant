@@ -12,7 +12,8 @@ def test_clone_runs_with_a_timeout_and_without_gitpython_clone_from():
     """CM-005 (was a context test on 334fd2b: Repo.clone_from(url, path, depth=1) with no
     timeout). GitPython's kill_after_timeout is unsupported on Windows, so the clone now
     runs git in a subprocess with communicate(timeout=...)."""
-    src = inspect.getsource(repo_service._run_git_clone) + inspect.getsource(repo_service.clone_repository)
+    src = (inspect.getsource(repo_service._run_git_clone) + inspect.getsource(repo_service._run_git)
+           + inspect.getsource(repo_service.clone_repository))
     evidence("clone-call", uses_clone_from="clone_from" in src, has_timeout="timeout=timeout" in src)
     assert "clone_from" not in src
     assert "communicate(timeout=timeout)" in src and "clone_timeout_seconds" in src

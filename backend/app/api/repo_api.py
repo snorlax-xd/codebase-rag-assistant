@@ -9,6 +9,7 @@ import asyncio
 
 from app.services.repo_service import (
     clone_repository,
+    refresh_clone,
     index_repository,
     search_repository,
     executor
@@ -149,6 +150,10 @@ async def index_repo(
 def _run_index(repo_name: str, repo_path: str):
     """Background index run; records progress and the outcome in index_status (CM-013)."""
     index_status.update(repo_name, state="running")
+    if (Path(repo_path) / ".git").is_dir():
+        notice = refresh_clone(repo_path)  # pull the latest commit first (CM-042)
+        if notice:
+            index_status.update(repo_name, notice=notice)
     try:
         result = index_repository(
             repo_path,

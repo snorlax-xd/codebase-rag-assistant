@@ -18,6 +18,8 @@ from app.services.embedding_service import DOCUMENT, embed_texts, generate_embed
 from app.services.gemini_errors import GeminiBadRequest, GeminiError
 from app.services.qdrant_service import (
     create_collection,
+    delete_repo_points,
+    point_id,
     store_embedding,
     search_similar_chunks
 )
@@ -56,23 +58,46 @@ def _kill_tree(proc: subprocess.Popen) -> None:
         proc.kill()
 
 
+_GIT_SAFE = [
+    "git",
+    "-c", "core.symlinks=false",          # links become plain files (CM-053)
+    "-c", "core.protectNTFS=true",
+    "-c", "protocol.allow=never",         # only https, no ext::, file::, ssh
+    "-c", "protocol.https.allow=always",
+]
+
+
 def _run_git_clone(clone_url: str, dest: str, timeout: int) -> None:
     """Shallow clone with a hard timeout (GitPython cannot time out on Windows: its
     kill_after_timeout is unsupported there) and without GitPython's %VAR% expansion."""
-    argv = [
-        "git",
-        "-c", "core.symlinks=false",          # links become plain files (CM-053)
-        "-c", "core.protectNTFS=true",
-        "-c", "protocol.allow=never",         # only https, no ext::, file::, ssh
-        "-c", "protocol.https.allow=always",
-        "clone", "--depth", "1", "--single-branch", "--no-tags", "--quiet",
-        "--", clone_url, dest,
-    ]
+    _run_git(["clone", "--depth", "1", "--single-branch", "--no-tags", "--quiet", "--", clone_url, dest],
+             cwd=None, timeout=timeout)
+
+
+def refresh_clone(repo_path: str) -> str | None:
+    """Update a clone to the remote's latest commit before re-indexing (CM-042).
+
+    Shallow fetch of the cloned branch, then a hard reset to it. Returns None on success,
+    or a notice when the clone could not be updated (the existing copy is indexed).
+    """
+    timeout = get_settings().clone_timeout_seconds
+    try:
+        _run_git(["fetch", "--depth", "1", "--no-tags", "--quiet", "origin"], cwd=repo_path, timeout=timeout)
+        _run_git(["reset", "--hard", "--quiet", "FETCH_HEAD"], cwd=repo_path, timeout=timeout)
+    except (CloneFailed, CloneTimeout, OSError) as error:
+        logger.warning("Refreshing %s failed: %s", os.path.basename(repo_path), type(error).__name__)
+        return "The clone could not be updated from GitHub; the existing copy was indexed."
+    return None
+
+
+def _run_git(args: list[str], cwd: str | None, timeout: int) -> None:
+    """Run git with the hardened settings above, a clean environment and a hard timeout."""
+    argv = _GIT_SAFE + args
     env = {k: v for k, v in os.environ.items() if k not in _SECRET_ENV}
     env.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
     windows = sys.platform == "win32"
     proc = subprocess.Popen(
-        argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+        argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
         creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if windows else 0,
         start_new_session=not windows,
     )
@@ -83,7 +108,7 @@ def _run_git_clone(clone_url: str, dest: str, timeout: int) -> None:
         raise CloneTimeout() from None
     if proc.returncode != 0:
         first = (err or b"").decode("utf-8", "replace").strip().splitlines()[:1]
-        logger.warning("git clone failed (exit %s): %s", proc.returncode, first[0] if first else "")
+        logger.warning("git %s failed (exit %s): %s", args[0], proc.returncode, first[0] if first else "")
         raise CloneFailed()
 
 
@@ -161,9 +186,9 @@ def split_text(text, max_chars=2000):
     return chunks if chunks else [text]
 
 
-def _paths(batch: list[tuple[str, dict]]) -> str:
+def _paths(batch: list[tuple[str, dict, str]]) -> str:
     """Files a batch came from, for log lines (paths only, never content)."""
-    paths = sorted({payload["path"] for _, payload in batch})
+    paths = sorted({payload["path"] for _, payload, _ in batch})
     return ", ".join(paths[:3]) + (f" and {len(paths) - 3} more" if len(paths) > 3 else "")
 
 
@@ -187,9 +212,12 @@ def index_repository(repo_path: str, on_progress=None):
     batch_size = max(1, get_settings().embedding_batch_size)
 
     counts = {"indexed": 0, "skipped": 0, "secret": 0}
+    skipped_list = [{"path": item["path"].replace("\\", "/"), "reason": item["reason"]}
+                    for item in scan.skipped][:200]
+    deleted = [False]  # the repo's old points are removed just before the first new ones are stored
     last_error = None
     total_files = len(scanned_files)
-    pending: list[tuple[str, dict]] = []  # (text, payload) waiting for an embedding batch
+    pending: list[tuple[str, dict, str]] = []  # (text, payload, point id) waiting for a batch
 
     def report(processed_files):
         if on_progress:
@@ -200,7 +228,13 @@ def index_repository(repo_path: str, on_progress=None):
                 skipped_chunks=counts["skipped"],
                 secret_chunks=counts["secret"],
                 skipped_files=skipped_files,
+                skipped_list=skipped_list,
             )
+
+    def clear_old_points():
+        if not deleted[0]:
+            delete_repo_points(repo_name)  # re-index replaces, never appends (CM-012)
+            deleted[0] = True
 
     def flush():
         nonlocal last_error
@@ -209,9 +243,10 @@ def index_repository(repo_path: str, on_progress=None):
         batch = pending[:]
         pending.clear()
         try:
-            vectors = embed_texts([text for text, _ in batch], DOCUMENT)
-            for (_, payload), vector in zip(batch, vectors):
-                store_embedding(payload, vector)
+            vectors = embed_texts([text for text, _, _ in batch], DOCUMENT)
+            clear_old_points()
+            for (_, payload, pid), vector in zip(batch, vectors):
+                store_embedding(payload, vector, point_id=pid)
                 counts["indexed"] += 1
             logger.debug("Indexed %d chunks (total %d)", len(batch), counts["indexed"])
         except GeminiBadRequest as error:
@@ -231,6 +266,7 @@ def index_repository(repo_path: str, on_progress=None):
 
     for file_index, file_data in enumerate(scanned_files, start=1):
         parsed_data = file_data.get("parsed", {})
+        position = 0  # piece number within the file, part of the point id
         for chunk in parsed_data.get("functions", []) + parsed_data.get("classes", []):
             content = chunk.get("content", "")
             if not content.strip():
@@ -240,6 +276,7 @@ def index_repository(repo_path: str, on_progress=None):
                     # The chunk contained a secret-looking value: never embedded (CM-030).
                     counts["secret"] += 1
                     continue
+                position += 1
                 pending.append((text_chunk, {
                     "file_name": file_data["file_name"],
                     "language": file_data["language"],
@@ -247,11 +284,13 @@ def index_repository(repo_path: str, on_progress=None):
                     "path": file_data["path"],
                     "content": text_chunk,
                     "parsed": chunk,
-                }))
+                }, point_id(repo_name, file_data["path"], position, text_chunk)))
                 if len(pending) >= batch_size:
                     flush()
         report(file_index)
     flush()
+    if counts["indexed"] == 0 and counts["skipped"] == 0:
+        clear_old_points()  # nothing indexable any more: do not keep stale points
     report(total_files)
 
     return {

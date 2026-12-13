@@ -52,6 +52,8 @@ def try_start(repo: str) -> bool:
             "skipped_chunks": 0,
             "secret_chunks": 0,
             "skipped_files": {},
+            "skipped_list": [],
+            "notice": None,
             "error": None,
             "started_at": _now(),
             "finished_at": None,

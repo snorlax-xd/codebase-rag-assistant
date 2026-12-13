@@ -1,6 +1,7 @@
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, FieldCondition, Filter, MatchValue, VectorParams
+from qdrant_client.models import Distance, FieldCondition, Filter, FilterSelector, MatchValue, VectorParams
 from qdrant_client.models import PointStruct
+import hashlib
 import uuid
 
 from app.config import get_settings
@@ -42,7 +43,29 @@ def create_collection():
     return {"status": "already_exists", "collection": COLLECTION_NAME}
 
 
-def store_embedding(file_data, embedding):
+# Fixed namespace: the same repo/path/position/content always gives the same point id (CM-012).
+_POINT_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, "codemind:qdrant-points")
+
+
+def point_id(repo: str, path: str, position: int, content: str) -> str:
+    digest = hashlib.sha256(content.encode("utf-8")).hexdigest()[:16]
+    return str(uuid.uuid5(_POINT_NAMESPACE, f"{repo}\x00{path}\x00{position}\x00{digest}"))
+
+
+def delete_repo_points(repo: str) -> None:
+    """Remove every point of one repository (before it is indexed again, CM-012)."""
+    if not client.collection_exists(COLLECTION_NAME):
+        return
+    client.delete(
+        collection_name=COLLECTION_NAME,
+        points_selector=FilterSelector(
+            filter=Filter(must=[FieldCondition(key="repo_name", match=MatchValue(value=repo))])
+        ),
+        wait=True,
+    )
+
+
+def store_embedding(file_data, embedding, point_id=None):
 
     client.upsert(
         collection_name=COLLECTION_NAME,
@@ -50,7 +73,7 @@ def store_embedding(file_data, embedding):
         points=[
 
             PointStruct(
-                id=str(uuid.uuid4()),
+                id=point_id or str(uuid.uuid4()),
 
                 vector=embedding,
 
