@@ -81,3 +81,18 @@ def test_real_env_files_are_git_ignored(rel):
     ignored = _git_ignored(rel)
     evidence("env-ignored", path=rel, ignored=ignored)
     assert ignored
+
+
+# -------------------------------------------------- 6. Run-locally documentation (CM-080)
+def test_run_locally_doc_covers_scripts_key_and_scope():
+    doc = ROOT / "docs" / "RUN_LOCALLY.md"
+    assert doc.exists(), "docs/RUN_LOCALLY.md missing"
+    text = doc.read_text(encoding="utf-8")
+    required = ["audit\\local\\start-all.ps1", "audit\\local\\stop-all.ps1", "audit\\local\\status.ps1",
+                "CM_REAL_KEY", "GOOGLE_API_KEY", "localhost only", "http://localhost:3000"]
+    missing = [r for r in required if r not in text]
+    evidence("run-locally-doc", missing=missing)
+    assert not missing
+    assert not re.search(r"AIza[0-9A-Za-z_-]{20,}", text)
+    for script in ("start-all.ps1", "stop-all.ps1", "status.ps1"):
+        assert (ROOT / "audit" / "local" / script).exists()  # the doc points at real files
