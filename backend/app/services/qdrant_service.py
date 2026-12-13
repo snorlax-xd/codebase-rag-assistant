@@ -14,10 +14,8 @@ COLLECTION_NAME = "codebase_chunks"
 EMBEDDING_DIM = 3072
 
 def create_collection():
-    collections = client.get_collections().collections
-    collection_names = [c.name for c in collections]
-
-    if COLLECTION_NAME not in collection_names:
+    """Create the collection if it does not exist yet (idempotent; called before indexing)."""
+    if not client.collection_exists(COLLECTION_NAME):
         client.create_collection(
             collection_name=COLLECTION_NAME,
             vectors_config=VectorParams(
@@ -63,6 +61,10 @@ def store_embedding(file_data, embedding):
 
 
 def search_similar_chunks(query_embedding, repo_name=None):
+    # Nothing has been indexed yet: no results rather than a 404 from Qdrant.
+    if not client.collection_exists(COLLECTION_NAME):
+        return []
+
     query_filter = None
     if repo_name:
         query_filter = Filter(

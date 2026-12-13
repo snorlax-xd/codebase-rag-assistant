@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from app.services.file_service import scan_repository
 from app.services.embedding_service import generate_embedding
 from app.services.qdrant_service import (
+    create_collection,
     store_embedding,
     search_similar_chunks
 )
@@ -106,6 +107,8 @@ def split_text(text, max_chars=2000):
 def index_repository(repo_path: str):
 
     repo_name = os.path.basename(os.path.normpath(repo_path))
+    # A fresh Qdrant has no collection; without it every upsert fails (CM-025).
+    create_collection()
     scanned_files = scan_repository(repo_path)
 
     indexed_count = 0

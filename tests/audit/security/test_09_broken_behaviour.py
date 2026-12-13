@@ -48,7 +48,6 @@ def test_http_errors_keep_their_status_and_detail(client):
 
 
 # ------------------------------------------------------------------ CM-025
-@pytest.mark.xfail(strict=True, reason="CM-025 not fixed yet")
 def test_index_creates_missing_collection(ws, captured):
     QDRANT_MOCK.collection_exists.return_value = False
     repo_service.index_repository("repositories/legit")
@@ -64,7 +63,6 @@ def test_index_does_not_recreate_existing_collection(ws, captured):
     assert not QDRANT_MOCK.create_collection.called
 
 
-@pytest.mark.xfail(strict=True, reason="CM-025 not fixed yet")
 def test_search_on_missing_collection_returns_no_results():
     QDRANT_MOCK.collection_exists.return_value = False
     assert qdrant_service.search_similar_chunks([0.0] * 8, repo_name="legit") == []
