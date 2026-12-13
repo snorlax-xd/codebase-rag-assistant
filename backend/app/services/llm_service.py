@@ -1,32 +1,33 @@
 import logging
-import os
 import secrets
 import time
 
 from google import genai
 from google.genai import types
 
+from app.config import get_settings
+from app.services.gemini_errors import GeminiNotConfigured
+
 
 # ======================================================
 # CONFIG
 # ======================================================
 
-GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
-
-if not GOOGLE_API_KEY:
-    raise Exception(
-        "GOOGLE_API_KEY environment variable missing"
-    )
-
 logger = logging.getLogger("app.llm")
 
-# NEW OFFICIAL CLIENT
-client = genai.Client(
-    api_key=GOOGLE_API_KEY
-)
+# Created on first use, so the backend starts without GOOGLE_API_KEY (CM-037).
+client = None
 
-# Stable modern model
-MODEL_NAME = "gemini-2.5-flash"
+
+def get_client():
+    """The Gemini client; GeminiNotConfigured (503) when no key is set."""
+    global client
+    if client is None:
+        key = get_settings().google_api_key
+        if not key:
+            raise GeminiNotConfigured()
+        client = genai.Client(api_key=key)
+    return client
 
 MAX_CONTEXT_CHARS = 12000
 MAX_RETRIES = 3
@@ -101,6 +102,8 @@ def generate_response(
         query,
         context_chunks
     )
+    gemini = get_client()  # raises GeminiNotConfigured before any retry
+    model = get_settings().generation_model
 
     last_error = None
 
@@ -108,8 +111,8 @@ def generate_response(
 
         try:
 
-            response = client.models.generate_content(
-                model=MODEL_NAME,
+            response = gemini.models.generate_content(
+                model=model,
                 contents=prompt,
                 config=types.GenerateContentConfig(
                     system_instruction=SYSTEM_INSTRUCTION,

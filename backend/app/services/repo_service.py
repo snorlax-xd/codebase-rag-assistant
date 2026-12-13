@@ -15,6 +15,7 @@ from app.repo_paths import InvalidRepoId, InvalidRepoUrl, parse_github_url, repo
 from app.services.file_service import RepoTooLarge, scan_repo
 from app.services.secret_filter import contains_redaction
 from app.services.embedding_service import EmbeddingAuthError, generate_embedding
+from app.services.gemini_errors import GeminiNotConfigured
 from app.services.qdrant_service import (
     create_collection,
     store_embedding,
@@ -240,7 +241,8 @@ def index_repository(repo_path: str, on_progress=None):
 
                     logger.debug("Indexed chunk %d from %s", indexed_count, file_data["path"])
 
-                except EmbeddingAuthError:
+                except (EmbeddingAuthError, GeminiNotConfigured):
+                    # No chunk can succeed without a valid key: stop the run (CM-037, CM-085).
                     raise
 
                 except Exception as e:

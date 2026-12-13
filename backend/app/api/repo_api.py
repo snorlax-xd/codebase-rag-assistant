@@ -19,6 +19,7 @@ from app.services.imports import extract_imports
 from app.services.secret_filter import IGNORED_DIRECTORIES, redact_secrets, sensitive_reason
 from app.services import index_status
 from app.services.embedding_service import EmbeddingAuthError
+from app.services.gemini_errors import GeminiNotConfigured
 from app.services.qdrant_service import search_similar_chunks
 from app.services.embedding_service import generate_embedding
 from app.services.llm_service import generate_response
@@ -155,6 +156,10 @@ def _run_index(repo_name: str, repo_path: str):
             repo_path,
             on_progress=lambda **counts: index_status.update(repo_name, **counts),
         )
+    except GeminiNotConfigured as error:
+        logger.warning("Indexing %s stopped: GOOGLE_API_KEY is not set", repo_name)
+        index_status.update(repo_name, state="failed", error=str(error))
+        return
     except EmbeddingAuthError:
         logger.warning("Indexing %s stopped: Gemini rejected the API key", repo_name)
         index_status.update(repo_name, state="failed", error=KEY_REJECTED)
@@ -203,8 +208,10 @@ def search_code(
     repo_name = _retrieval_scope(repo_name, all_repos)
     try:
         results = search_repository(query, repo_name=repo_name)
+    except GeminiNotConfigured as error:
+        raise HTTPException(status_code=503, detail=str(error)) from None
     except EmbeddingAuthError:
-        raise HTTPException(status_code=502, detail=KEY_REJECTED)
+        raise HTTPException(status_code=502, detail=KEY_REJECTED) from None
     return {
         "query": query,
         "repo_name": repo_name,
@@ -259,8 +266,10 @@ async def ask_question(
     loop = asyncio.get_event_loop()
     try:
         result = await loop.run_in_executor(executor, _ask_sync, query, repo_name)
+    except GeminiNotConfigured as error:
+        raise HTTPException(status_code=503, detail=str(error)) from None
     except EmbeddingAuthError:
-        raise HTTPException(status_code=502, detail=KEY_REJECTED)
+        raise HTTPException(status_code=502, detail=KEY_REJECTED) from None
     return result
 
 
@@ -274,6 +283,34 @@ def delete_collection(x_admin_token: str | None = Header(default=None)):
     from app.services.qdrant_service import client, COLLECTION_NAME
     client.delete_collection(COLLECTION_NAME)
     return {"status": "deleted", "collection": COLLECTION_NAME}
+
+
+@router.get("/health")
+def health():
+    """Readiness without side effects (CM-045): Qdrant reachable, collection present, key
+    configured, models in effect. Never calls Gemini (no cost, no rate limit)."""
+    from app.services.qdrant_service import client, COLLECTION_NAME
+    settings = get_settings()
+    problems = []
+    try:
+        collection_exists = bool(client.collection_exists(COLLECTION_NAME))
+        reachable = True
+    except Exception:
+        reachable, collection_exists = False, False
+        problems.append("Qdrant is not reachable: start it (audit\\local\\start-all.ps1).")
+    key_configured = bool(settings.google_api_key)
+    if not key_configured:
+        problems.append("GOOGLE_API_KEY is not set: indexing, search and chat are unavailable.")
+    return {
+        "status": "ok" if not problems else "degraded",
+        "problems": problems,
+        "qdrant": {"reachable": reachable, "collection_exists": collection_exists},
+        "gemini": {
+            "key_configured": key_configured,
+            "generation_model": settings.generation_model,
+            "embedding_model": settings.embedding_model,
+        },
+    }
 
 
 @router.get("/collection-info")

@@ -1,24 +1,20 @@
 import logging
-import os
 import time
 
 import requests
 
+from app.config import get_settings
 from app.logging_setup import redact
+from app.services.gemini_errors import GeminiError, GeminiNotConfigured
 
 logger = logging.getLogger("app.embedding")
 
 
-GEMINI_API_KEY = os.getenv("GOOGLE_API_KEY")
-
-# Correct embedding model
-EMBEDDING_MODEL = "models/gemini-embedding-001"
-
-# Correct API endpoint
-BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 
 
-class EmbeddingAuthError(Exception):
+
+
+class EmbeddingAuthError(GeminiError):
     """Gemini rejected the API key: retrying or embedding more chunks cannot succeed (CM-085)."""
 
 
@@ -39,10 +35,10 @@ def _error_message(response) -> str:
 
 def generate_embedding(text: str):
 
-    if not GEMINI_API_KEY:
-        raise Exception(
-            "GOOGLE_API_KEY environment variable not found"
-        )
+    settings = get_settings()
+    key = settings.google_api_key
+    if not key:
+        raise GeminiNotConfigured()
 
     # Clean and limit input size
     text = text.strip()
@@ -52,12 +48,12 @@ def generate_embedding(text: str):
 
     # Gemini embedding endpoint
     url = (
-        f"{BASE_URL}/"
-        f"{EMBEDDING_MODEL}:embedContent"
+        f"{settings.gemini_base_url}/"
+        f"{settings.embedding_model}:embedContent"
     )
 
     payload = {
-        "model": EMBEDDING_MODEL,
+        "model": settings.embedding_model,
         "content": {
             "parts": [
                 {
@@ -71,7 +67,7 @@ def generate_embedding(text: str):
     # The key travels in a header, never in the URL (CM-007).
     headers = {
         "Content-Type": "application/json",
-        "x-goog-api-key": GEMINI_API_KEY,
+        "x-goog-api-key": key,
     }
 
     # Free-tier rate limiting safety
