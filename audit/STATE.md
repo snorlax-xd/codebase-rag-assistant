@@ -25,7 +25,7 @@ Recorded 2026-12-13 from the user.
 6. **Section D decisions** (user: "Accept all", 2026-12-13): see the next item.
 
 ## Fix-work rules and test baseline (recorded 2026-12-13)
-All fix work follows `audit/FIX_RULES.md`. **Resume point: Section A batch A4 (CM-020, CM-061, CM-041) on `fix/section-a-security`.** A1 (`60fd93f`…`3af4768`), A2 (`3feaa85`…`e6399bd`) and A3 (`5660b4b`…`183bdb9`) done, see `audit/08_SECURITY_FIXES.md`.
+All fix work follows `audit/FIX_RULES.md`. **Section A DONE (2026-12-13) on `fix/section-a-security` (not pushed); see `audit/08_SECURITY_FIXES.md`. Resume point: Section B (dependencies) — rebuild `fix/section-b-deps` on the Section A tip (decision B3), then step 2. Waiting on the user: confirmation that the Vercel and Railway projects are deleted (CM-061).** Test baseline now: backend 313 passed / 2 xfailed; frontend 35 pass; tsc clean; lint 0 errors / 2 warnings; build OK.
 
 Test baseline on `fix/broken-behaviour` @ `1d4d9e9` (clean tree; `fix/localhost-only` is an ancestor):
 

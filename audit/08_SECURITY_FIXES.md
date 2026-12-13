@@ -91,3 +91,29 @@ New: `test_14_cross_site.py` (29), `test_15_qdrant_key.py` (4), `test_16_api_sur
 - Qdrant: `/collections` 401 without key, with a wrong key and with `Host: evil.example`; 200 with the key; `/healthz` 200; backend `/collection-info` 200 over http.
 - Browser: Architecture, Files (listing + preview) and Chat all work; every UI request to the backend returned 200 (`/ask` 502 = dummy key, shown as "Gemini API key rejected…").
 - `DELETE /delete-collection` was not sent to the live stack (standing rule: no destructive requests to the real Qdrant); its admin-token behaviour is covered by `test_16` against the mocked Qdrant.
+
+## Batch A4 — hygiene (CM-020, CM-061, CM-041)
+
+| Commit | Issues | Change |
+|---|---|---|
+| `9c32db2` | CM-020, CM-061 (part), CM-021 (part) | `git rm` of `frontend_1.md` (2.3 MB `.next` dump with the developer's Windows path / user name and Next.js build keys), `arch.txt`, `backend_arch.txt`. History not rewritten (decision D6): the content remains in older public commits. |
+| `2835052` | CM-041 | `src/lib/chatHistory.ts`: history stores question, answer (≤ 8 kB) and per source its path, score label and language, never the retrieved code; 30 sessions, 40 messages, ~1 MB caps; older sessions stripped on read; "Clear all" kept. Browser: an old-format session with code was stripped on load and restored without code. |
+
+## Section A — verification and summary
+
+Final checks (stack stopped, fixtures removed):
+- Backend suite: **313 passed, 2 xfailed** (only the 2 GitPython library tests, Section B). The run takes ~150 s on this PC because file creation is slow here (3 000 empty files take 15 s with Windows Defender real-time protection on); the app code is not involved.
+- Frontend: `npm test` 35 pass; `tsc --noEmit` 0 errors; `npm run lint` 0 errors, 2 pre-existing warnings (CM-046, Section D); `npm run build` succeeds (8 routes).
+- Live passes: `audit/adversarial-before.txt`, `-after-A1.txt`, `-after-A2.txt`, `-after-A3.txt`; log check after A2 (no key, no chunk content, 0 logging errors).
+
+Row status at the end of Section A:
+
+| Final status | Rows |
+|---|---|
+| fixed | CM-001, CM-002, CM-004, CM-005, CM-006, CM-007, CM-008, CM-009, CM-010, CM-030, CM-032, CM-041, CM-044, CM-052 (compose part deferred to deployment, Section D D1), CM-053, CM-073, CM-074, CM-078, CM-081 |
+| partially fixed | CM-014 (prompt structure done; model behaviour untested without a real key), CM-020 (files removed; user name stays in old public commits — no history rewrite, decision D6), CM-026 (backend done; UI part is Section C3), CM-061 (files removed; build keys stay in history; **to be marked accepted once the user confirms the Vercel and Railway projects are deleted**) |
+| accepted | CM-003 (2026-12-13, decision D1) |
+
+Found while fixing (recorded, not new rows): the first logging change broke uvicorn's log lines (fixed in `e6399bd`); the Python import extractor swallowed the next line after `from … import` (fixed before commit, covered by `test_12`); BOM-prefixed files hid their first import (files are now read as `utf-8-sig`).
+
+Consequence for Section B: since A1 the app no longer calls GitPython (the clone runs `git` in a subprocess with a timeout), so GitPython's advisories are no longer reachable from the app; GitPython is now imported only by `test_02`/`test_06`.
