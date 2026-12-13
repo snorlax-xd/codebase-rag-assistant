@@ -56,6 +56,8 @@ type Message = {
 
 const HISTORY_KEY = "codemind_chat_history";
 const SESSION_KEY = "codemind_current_session_id";
+// The backend gives up after ASK_DEADLINE_SECONDS (40 s) and answers 504; the UI waits a
+// little longer so that the backend, not the browser, ends a slow request (CM-028).
 const ASK_TIMEOUT_MS = 45000;
 
 // ── Session helpers ───────────────────────────────────────────────────────────
@@ -511,7 +513,7 @@ export default function ChatPage() {
       if (abortRef.current) return;
       const msg =
         err instanceof DOMException && err.name === "AbortError"
-          ? "The backend took too long to respond. Try a narrower question or re-index the selected repository."
+          ? "No answer within 45 seconds. Gemini may be slow or rate limited; try again or ask a narrower question."
           : err instanceof TypeError
             ? "Cannot reach the backend. Is it running? (audit/local/status.ps1)"
             : err instanceof Error

@@ -17,11 +17,11 @@ from app.services import index_status
 @pytest.fixture
 def cheap_ask(monkeypatch):
     from app.api import repo_api
-    monkeypatch.setattr(repo_api, "generate_embedding", lambda q: [0.0])
-    monkeypatch.setattr(repo_service, "generate_embedding", lambda q: [0.0])
+    monkeypatch.setattr(repo_api, "generate_embedding", lambda q, **_kw: [0.0])
+    monkeypatch.setattr(repo_service, "generate_embedding", lambda q, **_kw: [0.0])
     monkeypatch.setattr(repo_api, "search_similar_chunks", lambda e, repo_name=None: [])
     monkeypatch.setattr(repo_service, "search_similar_chunks", lambda e, repo_name=None: [])
-    monkeypatch.setattr(repo_api, "generate_response", lambda q, c: "ok")
+    monkeypatch.setattr(repo_api, "generate_response", lambda q, c, **kw: "ok")
 
 
 @pytest.mark.parametrize("path,env", [("/ask", "ASK_PER_MINUTE"), ("/search", "SEARCH_PER_MINUTE")])
@@ -49,7 +49,7 @@ def test_concurrency_cap(path, group, env, client, cheap_ask, monkeypatch):
 def test_slot_is_released_after_an_error(client, monkeypatch):
     from app.api import repo_api
 
-    def boom(_q):
+    def boom(_q, **_kw):
         raise RuntimeError("upstream down")
 
     monkeypatch.setattr(repo_api, "generate_embedding", boom)

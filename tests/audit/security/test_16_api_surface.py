@@ -71,7 +71,7 @@ def test_delete_collection_with_the_admin_token(client, monkeypatch):
 def test_repo_name_is_required(path, client, monkeypatch):
     from app.api import repo_api
     called = []
-    monkeypatch.setattr(repo_api, "generate_embedding", lambda q: called.append(q) or [0.0])
+    monkeypatch.setattr(repo_api, "generate_embedding", lambda q, **_kw: called.append(q) or [0.0])
     r = client.get(path, params={"query": "x"})
     evidence("cm010-required", path=path, status=r.status_code, body=r.text[:100])
     assert r.status_code == 400 and "all_repos" in r.text and not called
@@ -92,11 +92,11 @@ def test_repo_filter_or_explicit_all_repos(path, client, monkeypatch):
         seen.append(repo_name)
         return []
 
-    monkeypatch.setattr(repo_api, "generate_embedding", lambda q: [0.0])
-    monkeypatch.setattr(repo_service, "generate_embedding", lambda q: [0.0])
+    monkeypatch.setattr(repo_api, "generate_embedding", lambda q, **_kw: [0.0])
+    monkeypatch.setattr(repo_service, "generate_embedding", lambda q, **_kw: [0.0])
     monkeypatch.setattr(repo_api, "search_similar_chunks", fake_search)
     monkeypatch.setattr(repo_service, "search_similar_chunks", fake_search)
-    monkeypatch.setattr(repo_api, "generate_response", lambda q, c: "ok")
+    monkeypatch.setattr(repo_api, "generate_response", lambda q, c, **kw: "ok")
     assert client.get(path, params={"query": "x", "repo_name": "legit"}).status_code == 200
     assert client.get(path, params={"query": "x", "all_repos": "true"}).status_code == 200
     assert seen == ["legit", None]

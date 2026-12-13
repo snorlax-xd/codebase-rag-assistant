@@ -169,7 +169,7 @@ def test_non_retryable_errors_are_not_retried(status, body, error, post):
 def test_gemini_errors_map_to_http_statuses(error, status, path, client, monkeypatch):
     from app.api import repo_api
 
-    def boom(_q):
+    def boom(_q, **_kw):
         raise error
 
     monkeypatch.setattr(repo_api, "generate_embedding", boom)

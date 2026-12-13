@@ -78,6 +78,9 @@ class Settings:
         self.embedding_backoff_base_seconds = _float_env("EMBEDDING_BACKOFF_BASE_SECONDS", 1.0)
         self.embedding_backoff_cap_seconds = _float_env("EMBEDDING_BACKOFF_CAP_SECONDS", 20.0)
         self.generation_timeout_seconds = _float_env("GENERATION_TIMEOUT_SECONDS", 30)
+        # Overall budget of one /ask (embedding + search + generation), CM-028. The UI aborts
+        # at 45 s (chat/page.tsx ASK_TIMEOUT_MS), so the backend gives up first.
+        self.ask_deadline_seconds = _float_env("ASK_DEADLINE_SECONDS", 40)
 
         self.max_context_chars = _int_env("MAX_CONTEXT_CHARS", 12000)
         self.generation_max_retries = _int_env("GENERATION_MAX_RETRIES", 3)

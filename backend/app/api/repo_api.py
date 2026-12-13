@@ -6,6 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query
 from fastapi import HTTPException
 from pathlib import Path
 import asyncio
+import time
 
 from app.services.repo_service import (
     clone_repository,
@@ -19,7 +20,7 @@ from app.services.file_service import SUPPORTED_EXTENSIONS, RepoTooLarge, scan_r
 from app.services.imports import extract_imports
 from app.services.secret_filter import IGNORED_DIRECTORIES, redact_secrets, sensitive_reason
 from app.services import index_status
-from app.services.gemini_errors import GeminiError
+from app.services.gemini_errors import GeminiError, GeminiTimeout
 from app.services.qdrant_service import search_similar_chunks
 from app.services.embedding_service import generate_embedding
 from app.services.llm_service import generate_response
@@ -217,8 +218,10 @@ def search_code(
     }
 
 
-def _ask_sync(query: str, repo_name: str | None = None):
-    query_embedding = generate_embedding(query)
+def _ask_sync(query: str, repo_name: str | None = None, deadline_seconds: float | None = None):
+    budget = deadline_seconds if deadline_seconds is not None else get_settings().ask_deadline_seconds
+    started = time.monotonic()
+    query_embedding = generate_embedding(query, deadline_seconds=budget)
     search_results = search_similar_chunks(query_embedding, repo_name=repo_name)
 
     context_chunks = []
@@ -244,7 +247,10 @@ def _ask_sync(query: str, repo_name: str | None = None):
             "content": content
         })
 
-    final_answer = generate_response(query, context_chunks)
+    remaining = budget - (time.monotonic() - started)
+    if remaining <= 0:
+        raise GeminiTimeout()
+    final_answer = generate_response(query, context_chunks, deadline_seconds=remaining)
 
     return {
         "query": query,
@@ -262,8 +268,13 @@ async def ask_question(
 ):
     repo_name = _retrieval_scope(repo_name, all_repos)
     loop = asyncio.get_event_loop()
+    deadline = get_settings().ask_deadline_seconds
     try:
-        result = await loop.run_in_executor(executor, _ask_sync, query, repo_name)
+        # The worker stops on its own at the deadline; this is the hard stop for the request.
+        result = await asyncio.wait_for(
+            loop.run_in_executor(executor, _ask_sync, query, repo_name, deadline), timeout=deadline + 2)
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail=str(GeminiTimeout())) from None
     except GeminiError as error:
         raise HTTPException(status_code=error.status_code, detail=str(error)) from None
     return result

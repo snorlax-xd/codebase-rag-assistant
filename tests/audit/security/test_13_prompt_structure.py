@@ -86,7 +86,7 @@ def test_ask_passes_path_and_line_range_to_the_prompt(monkeypatch, recorder, cli
     hit = SimpleNamespace(score=0.9, payload={
         "file_name": "a.py", "language": "Python", "repo_name": "demo", "path": "repositories/demo\\src\\a.py",
         "content": "def a():\n    return 1\n", "parsed": {"start_line": 3, "end_line": 9}})
-    monkeypatch.setattr(repo_api, "generate_embedding", lambda _q: [0.0])
+    monkeypatch.setattr(repo_api, "generate_embedding", lambda _q, **_kw: [0.0])
     monkeypatch.setattr(repo_api, "search_similar_chunks", lambda _e, repo_name=None: [hit])
     r = client.get("/ask", params={"query": "what does a do", "repo_name": "demo"})
     assert r.status_code == 200

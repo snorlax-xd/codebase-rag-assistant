@@ -82,7 +82,7 @@ def _backoff(attempt: int, base: float, cap: float, retry_after: float | None) -
     return delay
 
 
-def _post_batch(texts: list[str], task_type: str, key: str) -> list[list[float]]:
+def _post_batch(texts: list[str], task_type: str, key: str, deadline_seconds: float | None = None) -> list[list[float]]:
     s = get_settings()
     url = f"{s.gemini_base_url}/{s.embedding_model}:batchEmbedContents"
     payload = {
@@ -93,7 +93,8 @@ def _post_batch(texts: list[str], task_type: str, key: str) -> list[list[float]]
         ]
     }
     headers = {"Content-Type": "application/json", "x-goog-api-key": key}
-    deadline = time.monotonic() + s.embedding_deadline_seconds
+    budget = s.embedding_deadline_seconds if deadline_seconds is None else min(s.embedding_deadline_seconds, deadline_seconds)
+    deadline = time.monotonic() + budget
     attempt = 0
     while True:
         attempt += 1
@@ -134,7 +135,7 @@ def _post_batch(texts: list[str], task_type: str, key: str) -> list[list[float]]
         time.sleep(delay)
 
 
-def embed_texts(texts: list[str], task_type: str) -> list[list[float]]:
+def embed_texts(texts: list[str], task_type: str, deadline_seconds: float | None = None) -> list[list[float]]:
     """Embeddings for `texts` in order, in batches of EMBEDDING_BATCH_SIZE."""
     s = get_settings()
     key = s.google_api_key
@@ -146,13 +147,13 @@ def embed_texts(texts: list[str], task_type: str) -> list[list[float]]:
     size = max(1, s.embedding_batch_size)
     vectors: list[list[float]] = []
     for start in range(0, len(cleaned), size):
-        vectors.extend(_post_batch(cleaned[start:start + size], task_type, key))
+        vectors.extend(_post_batch(cleaned[start:start + size], task_type, key, deadline_seconds))
     return vectors
 
 
-def generate_embedding(text: str, task_type: str = QUERY) -> list[float]:
+def generate_embedding(text: str, task_type: str = QUERY, deadline_seconds: float | None = None) -> list[float]:
     """One embedding; RETRIEVAL_QUERY by default (questions and searches)."""
-    return embed_texts([text], task_type)[0]
+    return embed_texts([text], task_type, deadline_seconds)[0]
 
 
 __all__ = ["DOCUMENT", "QUERY", "EmbeddingAuthError", "RETRYABLE", "embed_texts", "generate_embedding"]

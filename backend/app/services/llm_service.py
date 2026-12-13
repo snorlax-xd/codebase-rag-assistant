@@ -129,7 +129,8 @@ def _classify(error: Exception) -> GeminiError:
 
 def generate_response(
     query: str,
-    context_chunks: list
+    context_chunks: list,
+    deadline_seconds: float | None = None,
 ) -> str:
     """Answer with Gemini. Retries only 429/5xx/network/timeouts (capped, jittered backoff,
     at most GENERATION_MAX_RETRIES calls); other failures raise a typed GeminiError."""
@@ -137,6 +138,7 @@ def generate_response(
     gemini = get_client()  # raises GeminiNotConfigured before any retry
     settings = get_settings()
     attempts = max(1, settings.generation_max_retries)
+    deadline = None if deadline_seconds is None else time.monotonic() + deadline_seconds
 
     for attempt in range(1, attempts + 1):
         try:
@@ -163,5 +165,7 @@ def generate_response(
                 raise error from raw
             delay = min(settings.embedding_backoff_cap_seconds,
                         settings.embedding_backoff_base_seconds * (2 ** (attempt - 1))) * random.uniform(0.5, 1.0)
+            if deadline is not None and time.monotonic() + delay >= deadline:
+                raise error from raw  # no time left for another attempt (CM-028)
             time.sleep(delay)
     raise GeminiUnavailable()  # unreachable: the loop returns or raises
