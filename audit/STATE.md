@@ -3,8 +3,14 @@
 Phase: 0 — Audit, security & stabilization only (no rebrand, redesign, new features, stack changes, or large rewrites).
 
 ## Current step
-**Step 5 — Issue register + static analysis: COMPLETE.** **Local Windows baseline (03c): COMPLETE** on branch `audit/local-setup` (not pushed). Waiting for instruction to begin Step 6.
-Base ref used: `main` @ `334fd2b` (per 03b recommendation; user referred to it as the "agreed base ref").
+**Step 6: PENDING** (not started; waiting for the user's instruction). Steps 1–5 and the Windows local baseline (`03c_LOCAL_BASELINE.md`) are complete.
+
+**Base ref:** the app code of `main` at commit **`334fd2b`**. `origin/main` is now `cdb3d91` only because PR #1 merged the audit files into `main`; the app code is unchanged — verified 2026-12-13: `git diff 334fd2b origin/main --stat -- backend frontend docker-compose.yml` → empty.
+
+**Rollback point:** remote tag **`stable-post-recovery`** → `334fd2bd8063ff748eb540af7e8ef1f95828beac`. The local-only `pre-audit` tag from the cloud session no longer exists (it was never pushed; push was blocked with 403).
+
+## Working model
+One local Claude Code session on the user's Windows PC (`C:\Users\Lenovo\Desktop\cm-test`, branch `claude/quirky-pasteur-cn2qr7`). The earlier cloud session (container paths `/home/user/…`, `/tmp/claude-0/…`, branch `audit/phase0`) is **retired**; its scratchpad tools and exports are gone. Audit commits are pushed to `origin/claude/quirky-pasteur-cn2qr7` as fast-forwards only, never forced.
 
 ## Decisions
 Recorded 2026-12-13 from the user.
@@ -35,10 +41,12 @@ Recorded 2026-12-13 from the user.
 - [x] Push (user-approved): branch → `claude/quirky-pasteur-cn2qr7`; tag push blocked (403), hash recorded.
 - [x] Step 4.5: `audit/03b_BRANCH_DELTA.md` + full diff `audit/03b_feature-next-phase.diff`. Read-only; feature branch exercised on a scratch export with Gemini/Qdrant stubbed. Nothing merged or modified.
 - [x] Step 5: `audit/ISSUES.md` (71 issues, CM-001…CM-072, severity blank), `audit/04_STATIC_ANALYSIS.md`, `audit/05_DEAD_CODE_AND_DEPS.md`. Tools ran on a scratch export; gitleaks on all refs. No app code changed, nothing deleted.
-- [x] Local baseline (2026-12-13, user's Windows PC, PowerShell 5.1, no Docker): `audit/03c_LOCAL_BASELINE.md` + scripts `audit/local/{start-all,stop-all,status,common}.ps1`. Branch `audit/local-setup` from `claude/quirky-pasteur-cn2qr7` @ `1656d1a`; app code verified = `334fd2b`. Python 3.11.16 (uv), Qdrant 1.20.3 (SHA-256 verified) at `C:\qdrant`, all services bound to 127.0.0.1 only (netstat-verified). Dummy key, no Gemini calls, no clones. Nothing under `backend/`/`frontend/` modified. New candidate findings W1–W8 in 03c §4 (notably **W1 DNS rebinding: no Host-header check on backend or Qdrant**, W2 cross-site simple GETs, W3 `127.0.0.1:3000` origin rejected by CORS, W4 `.venv` not gitignored) — to be added to `ISSUES.md`.
+- [x] Local baseline (2026-12-13, user's Windows PC, PowerShell 5.1, no Docker): `audit/03c_LOCAL_BASELINE.md` + scripts `audit/local/{start-all,stop-all,status,common}.ps1`. Branch `audit/local-setup` from `claude/quirky-pasteur-cn2qr7` @ `1656d1a`; app code verified = `334fd2b`. Python 3.11.16 (uv), Qdrant 1.20.3 (SHA-256 verified) at `C:\qdrant`, all services bound to 127.0.0.1 only (netstat-verified). Dummy key, no Gemini calls, no clones. Nothing under `backend/`/`frontend/` modified. New candidate findings W1–W8 in 03c §4 (notably **W1 DNS rebinding: no Host-header check on backend or Qdrant**, W2 cross-site simple GETs, W3 `127.0.0.1:3000` origin rejected by CORS, W4 `.venv` not gitignored). Fast-forwarded into `claude/quirky-pasteur-cn2qr7` on 2026-12-13.
+- [x] Housekeeping (2026-12-13, docs only): W1–W8 added to `ISSUES.md` as CM-073…CM-077 (W5 linked to CM-018; W6–W8 + process note combined into CM-077); STATE updated for the Windows working model.
 
 ## Open findings
-**Single source of truth: `audit/ISSUES.md`** (71 issues; status confirmed/unconfirmed; severity not yet classified). Highlights:
+**Single source of truth: `audit/ISSUES.md`** (76 issues, CM-001…CM-077; status confirmed/unconfirmed; severity not yet classified). Highlights:
+- **CM-073 DNS rebinding: no Host-header check on backend or Qdrant** · CM-074 cross-site simple requests not blocked (CSRF) · CM-075 app unusable when opened at `127.0.0.1:3000` (CORS).
 - CM-003 no auth/isolation anywhere · CM-002 unauthenticated `/delete-collection` · CM-001 path-traversal candidate (unconfirmed; needs runtime test).
 - **CM-061 Next.js build secrets (preview-mode + RSC encryption keys) in public repo history** (`frontend_1.md`, commit `3da31c0`; gitleaks). Removal from history = user decision.
 - CM-062 `next@16.2.6` 25 advisories (2 critical per npm; applicability unassessed) · CM-064 GitPython 3.1.50, 30 advisories, `clone_from(<user URL>)` · CM-065 Starlette 1.0.0, 5 advisories.
@@ -48,26 +56,37 @@ Recorded 2026-12-13 from the user.
 
 ## Notes / unverified
 - **Push (user-approved, after Step 4):** `git push origin audit/phase0:claude/quirky-pasteur-cn2qr7` → created remote branch `claude/quirky-pasteur-cn2qr7` at `90b023d` (new branch, no force). Later audit commits are pushed the same way, fast-forward only, never forced.
-- **Tag push blocked:** `git push origin refs/tags/pre-audit` → `HTTP 403` (session policy). Not retried. **Rollback commit = `334fd2bd8063ff748eb540af7e8ef1f95828beac`** (also remote tag `stable-post-recovery` and `main`). Local tag `pre-audit` still exists in this container only.
+- **Tag push blocked:** `git push origin refs/tags/pre-audit` → `HTTP 403` (session policy). Not retried. **Rollback commit = `334fd2bd8063ff748eb540af7e8ef1f95828beac`** = remote tag `stable-post-recovery`. The local `pre-audit` tag existed only in the retired cloud container and is gone.
 - Uploaded zip `c8ed07f5-codebase-rag-assistant-main.zip` compared with `diff -rq` → identical to `main` (Step 2).
 - Remote branch `origin/feature-next-phase` is 2 commits ahead of `main` (9 files changed). Audit targets `main`. User (2026-12-12): **deployed branch is unknown** ("not sure").
 - Docker image builds (backend + frontend) UNVERIFIED: build containers have no egress in this sandbox (`deb.debian.org` unresolvable, npm registry unreachable).
 
 ## Pending user actions
-- [x] Local Windows run (PowerShell 5.1, no Docker) on branch `audit/local-setup` → `audit/03c_LOCAL_BASELINE.md`, `audit/local/`. Committed locally, **not pushed** (user to decide push/merge).
+Reminders for the user (outside the repo; Claude does not do these):
+- [ ] **Undeploy** the app on **Vercel** and **Railway** (Decision 1: not deployed).
+- [ ] **Revoke Vercel's and Railway's GitHub app access** to the repository (GitHub → Settings → Applications / Integrations).
+- [ ] **Replace the Gemini API key** (create a new one, revoke the old one); use it only via `$env:CM_REAL_KEY` as described in `03c_LOCAL_BASELINE.md` §5.
+
+Earlier items:
+- [x] Local Windows run (PowerShell 5.1, no Docker) → `audit/03c_LOCAL_BASELINE.md`, `audit/local/`; merged into `claude/quirky-pasteur-cn2qr7` 2026-12-13.
 - [~] *Superseded by Decision 1 (no Docker):* ~~User to run `docker compose up --build` on their own machine~~ and share the result (exit status + errors). Expected from static analysis/baseline: backend exits at import unless `GOOGLE_API_KEY` is supplied; frontend image may fail if a local `node_modules` exists (misplaced `.dockerignore`). Record outcome in `03_BASELINE.md` rows 21–22.
 - [~] *Superseded by Decision 1 (not deployed):* ~~Confirm which branch/commit is deployed on Railway and Vercel~~ (dashboards show the commit SHA; or check whether the backend's public `/openapi.json` lists `/index-status` → indicates `feature-next-phase`). If it is `feature-next-phase`, production chat is returning 500s.
 - [x] Decide audit target → Decision 2 (`main` + selective ports).
 - Static-analysis limits: semgrep registry packs blocked (`semgrep.dev` 403) → used github.com/semgrep/semgrep-rules @ `8eb1ac1`; advisory reachability not assessed; no taint/inter-file analysis.
 - Not yet exercised (need GitHub egress / mocked Gemini): `/clone-repo`, `/index-repo`, `/search`, `/ask`. Remaining runtime checks queued: symlinks in clones, odd clone URLs (`..`, query strings), Monaco language IDs.
 
-## How to resume
-**Local Windows PC (current, `C:\Users\Lenovo\Desktop\cm-test`):** `git checkout audit/local-setup`; start with `powershell -ExecutionPolicy Bypass -File audit\local\start-all.ps1`, open `http://localhost:3000`, stop with `audit\local\stop-all.ps1` (details: `03c_LOCAL_BASELINE.md` §5). The container paths below (`/home/user/…`, `/tmp/claude-0/…`, local tag `pre-audit`) belonged to the earlier cloud session and do not exist on this PC; rollback point remains `334fd2b` (remote tag `stable-post-recovery`).
-
-Earlier cloud session:
-1. `cd /home/user/codebase-rag-assistant && git checkout audit/phase0`
-2. Rollback point for everything: commit `334fd2b` (`git checkout 334fd2b`, or `pre-audit` / `stable-post-recovery` tag where present). `git diff 334fd2b` shows all audit changes.
-3. Read this file, then continue with the next step the user specifies.
-4. Feature-branch scratch export: `/tmp/claude-0/s/137588288337/scratchpad/feat/` (probe script `scratchpad/scripts/feat_probe.py`).
-5. Static-analysis tools (scratchpad): `/tmp/claude-0/s/137588288337/scratchpad/sa/` — `tools/` venv (ruff, mypy, bandit, semgrep, vulture, pip-audit), `bin/gitleaks` 8.30.1, `rules/` semgrep-rules clone, `logs/` raw outputs.
-6. Reusable test env (scratchpad, may be wiped): `/tmp/claude-0/s/137588288337/scratchpad/baseline/` — `venv311/` (backend deps), `src/` (export with node_modules), `logs/`. Recreate with `git archive pre-audit | tar -x -C <dir>`. Docker daemon was started manually (`dockerd`); restart it if `docker info` fails. Disposable Qdrant: `docker run -d --rm --name audit-qdrant -p 127.0.0.1:16333:6333 qdrant/qdrant`.
+## How to resume (Windows PC)
+1. Repo: `C:\Users\Lenovo\Desktop\cm-test` (public `snorlax-xd/codebase-rag-assistant`), branch `claude/quirky-pasteur-cn2qr7`. Run `git status` (expect clean) and `git fetch origin`.
+2. Read this file, then `audit/ISSUES.md`; continue with the step the user specifies (next: Step 6).
+3. Local stack (all bound to 127.0.0.1; details in `03c_LOCAL_BASELINE.md` §5), from the repo root in PowerShell:
+   - Start: `powershell -ExecutionPolicy Bypass -File audit\local\start-all.ps1`
+   - Status: `powershell -ExecutionPolicy Bypass -File audit\local\status.ps1`
+   - Stop: `powershell -ExecutionPolicy Bypass -File audit\local\stop-all.ps1` (stops only processes it started, via pid files)
+   - **Open the app at `http://localhost:3000`, not `http://127.0.0.1:3000`** (the backend CORS list only allows `localhost:3000`; CM-075).
+4. Components:
+   - Backend venv: `backend\.venv` (Python 3.11.16 from `uv python install 3.11`; `backend\.venv\Scripts\python.exe`). Excluded via `.git/info/exclude` only (CM-076).
+   - Frontend deps: `frontend\codemind-ai\node_modules` (`npm ci`).
+   - Qdrant 1.20.3: `C:\qdrant\qdrant.exe`; data in `C:\cm-local\qdrant\storage`.
+   - Logs: `C:\cm-local\logs\{qdrant,backend,frontend}.{out,err}.log`; pid files: `C:\cm-local\pids\`.
+   - Gemini key: dummy by default; a real key only via `$env:CM_REAL_KEY` in the launching shell (never committed, never printed).
+5. Rollback point for everything: tag `stable-post-recovery` (= `334fd2b`). `git diff 334fd2b -- backend frontend docker-compose.yml` shows any app-code change.
