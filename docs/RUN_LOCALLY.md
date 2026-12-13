@@ -63,3 +63,21 @@ The frontend reads `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`). See 
 $env:PYTHONDONTWRITEBYTECODE='1'; backend\.venv\Scripts\python.exe -m pytest tests\audit\security -q
 ```
 These tests mock Gemini and Qdrant and make no network calls. Expected failures (xfail) are known, still-open issues; their IDs are listed in `audit/ISSUES.md`.
+
+## Security model (localhost-only, single user)
+
+There is no login: anything that can send HTTP requests to `127.0.0.1:8000` can use the API.
+This is an accepted risk for local use (CM-003, accepted 2026-12-13); it must be revisited
+before the app is ever deployed. What stands in for authentication:
+
+| Threat | Protection |
+|---|---|
+| A web page you visit sends requests to `localhost:8000` (CSRF) | Requests with `Sec-Fetch-Site: cross-site` or a foreign `Origin` are refused (403) on every route; only the app's own origins pass (`CORS_ORIGINS`). |
+| DNS rebinding (a page re-points its own hostname to `127.0.0.1`) | The backend answers only `Host: localhost` / `127.0.0.1` (`ALLOWED_HOSTS`); Qdrant requires the API key from `start-all.ps1`. |
+| A malicious repository | Strict GitHub URLs, repo ids that cannot leave `backend\repositories`, links and junctions never followed, size/time limits, secrets skipped or redacted before anything is sent to Gemini, retrieved code marked as untrusted in the prompt. |
+| Cost / resource abuse | Per-route request limits (`ASK_*`, `SEARCH_*`, `CLONE_*`), one indexing job at a time. |
+| Destroying the index | `DELETE /delete-collection` needs `ADMIN_TOKEN`. |
+
+What is **not** protected: other programs running as you on this PC (they can call the API and
+read `C:\cm-local`), and anyone on the network if you bind to anything other than `127.0.0.1`.
+
