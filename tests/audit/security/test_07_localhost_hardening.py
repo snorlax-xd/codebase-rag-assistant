@@ -147,14 +147,15 @@ def test_delete_with_foreign_origin_rejected(make_client):
 
 
 @pytest.mark.parametrize("method", ["GET", "HEAD", "OPTIONS"])
-def test_safe_methods_not_blocked_by_origin_check(method, make_client):
-    """Only non-GET requests are in scope; preflights stay with CORSMiddleware."""
+def test_safe_methods_and_origin_check(method, make_client):
+    """Since A3 (CM-074) a foreign Origin is refused on GET/HEAD too; preflights stay
+    with CORSMiddleware."""
     headers = {"Origin": "http://evil.example"}
     if method == "OPTIONS":
         headers["Access-Control-Request-Method"] = "POST"
     r = make_client().request(method, "/" if method != "OPTIONS" else "/clone-repo", headers=headers)
     evidence("origin-safe-method", method=method, status=r.status_code)
-    assert r.status_code != 403
+    assert (r.status_code != 403) if method == "OPTIONS" else (r.status_code == 403)
 
 
 def test_origin_check_follows_cors_origins_env(make_client):
