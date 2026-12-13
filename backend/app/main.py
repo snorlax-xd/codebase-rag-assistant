@@ -9,7 +9,16 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware  # noqa: E402
 from app.security import OriginCheckMiddleware, allowed_hosts, cors_origins  # noqa: E402
 from app.errors import UnhandledErrorMiddleware  # noqa: E402
 
-app = FastAPI()
+import os  # noqa: E402
+
+# API docs are off unless explicitly enabled (CM-044): they describe every route to anyone
+# who can reach the port.
+_DOCS = os.getenv("ENABLE_DOCS") == "1"
+app = FastAPI(
+    docs_url="/docs" if _DOCS else None,
+    redoc_url="/redoc" if _DOCS else None,
+    openapi_url="/openapi.json" if _DOCS else None,
+)
 app.include_router(repo_router)
 
 # Added first = innermost: unhandled errors become a JSON 500 *inside* CORS (CM-083).
