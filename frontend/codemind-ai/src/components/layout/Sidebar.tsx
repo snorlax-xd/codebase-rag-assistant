@@ -9,11 +9,16 @@ import { APP_NAME, PRIMARY_NAV } from "@/lib/constants/navigation";
 import { easePremium } from "@/lib/motion/presets";
 import { cn } from "@/lib/utils/cn";
 
-export default function Sidebar() {
+type SidebarProps = {
+  /** Called when a nav link is chosen (closes the mobile drawer). */
+  onNavigate?: () => void;
+};
+
+export default function Sidebar({ onNavigate }: SidebarProps) {
   const pathname = usePathname();
 
   return (
-    <aside className="relative hidden h-full w-[var(--sidebar-width)] shrink-0 flex-col border-r border-outline-variant/60 bg-surface-container-low/80 py-4 backdrop-blur-xl lg:flex">
+    <aside className="relative flex h-full w-[var(--sidebar-width)] shrink-0 flex-col border-r border-outline-variant/60 bg-surface-container-low/95 py-4 backdrop-blur-xl lg:bg-surface-container-low/80">
       <div className="pointer-events-none absolute inset-y-0 right-0 w-px bg-gradient-to-b from-transparent via-primary/20 to-transparent" />
 
       <motion.div
@@ -46,7 +51,7 @@ export default function Sidebar() {
             (item.href !== "/" && pathname.startsWith(item.href));
 
           return (
-            <Link key={item.href} href={item.href}>
+            <Link key={item.href} href={item.href} onClick={onNavigate}>
               <motion.div
                 initial={{ opacity: 0, x: -12 }}
                 animate={{ opacity: 1, x: 0 }}

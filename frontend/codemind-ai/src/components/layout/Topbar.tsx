@@ -142,7 +142,7 @@ export default function Topbar({
         className="flex items-center gap-2 rounded-lg border border-outline-variant/80 bg-surface-container-highest/80 px-3 py-1.5 font-code-sm text-sm text-on-surface-variant backdrop-blur-sm transition hover:border-primary/50"
       >
         <Terminal size={16} className="text-secondary" />
-        <span className="max-w-40 truncate">{activeRepo}</span>
+        <span className="max-w-24 truncate md:max-w-40">{activeRepo}</span>
         <ChevronDown
           size={14}
           className={repoMenuOpen ? "rotate-180 transition" : "transition"}
@@ -218,7 +218,7 @@ export default function Topbar({
 
   return (
     <header className="topbar-glass sticky top-0 z-50 flex h-16 shrink-0 items-center justify-between px-[var(--container-padding)]">
-      <div className="flex items-center gap-4">
+      <div className="flex min-w-0 items-center gap-2 md:gap-4">
         <motion.button
           type="button"
           whileTap={{ scale: 0.95 }}
@@ -230,7 +230,7 @@ export default function Topbar({
         </motion.button>
 
         {showBrand ? (
-          <h1 className="font-display text-2xl font-bold text-primary">
+          <h1 className="hidden truncate font-display text-lg font-bold text-primary sm:block md:text-2xl">
             {APP_NAME}
           </h1>
         ) : (
@@ -238,7 +238,7 @@ export default function Topbar({
             initial={{ opacity: 0, y: -4 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ ease: easePremium }}
-            className="font-display text-2xl font-bold text-primary"
+            className="hidden truncate font-display text-lg font-bold text-primary sm:block md:text-2xl"
           >
             {title}
           </motion.h1>
@@ -248,13 +248,13 @@ export default function Topbar({
         <motion.div
           initial={{ opacity: 0, scale: 0.96 }}
           animate={{ opacity: 1, scale: 1 }}
-          className="hidden md:flex"
+          className="flex shrink-0"
         >
           {repoButton}
         </motion.div>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex shrink-0 items-center gap-1 md:gap-3">
         {actions}
 
         {showContextButton && (
@@ -273,7 +273,7 @@ export default function Topbar({
             variant="accent"
             size="sm"
             onClick={onRunAnalysis}
-            className="shadow-[0_0_28px_rgba(128,131,255,0.35)]"
+            className="hidden shadow-[0_0_28px_rgba(128,131,255,0.35)] sm:inline-flex"
           >
             <Sparkles size={16} />
             RUN ANALYSIS

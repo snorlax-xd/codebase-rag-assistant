@@ -60,11 +60,11 @@ export default function AppShell({
                 />
               )}
               <div
-                className={`fixed inset-y-0 left-0 z-30 transition-transform duration-300 lg:relative lg:translate-x-0 lg:block ${
+                className={`fixed bottom-0 left-0 top-16 z-40 transition-transform duration-300 lg:relative lg:top-0 lg:translate-x-0 lg:block ${
                   sidebarOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
                 }`}
               >
-                <Sidebar />
+                <Sidebar onNavigate={() => setSidebarOpen(false)} />
               </div>
             </>
           )}
