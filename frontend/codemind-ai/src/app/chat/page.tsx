@@ -24,6 +24,7 @@ import SystemIndicator from "@/components/ui/SystemIndicator";
 import { Card, GlassPanel } from "@/components/ui/card";
 import { askQuestion, listRepoFiles, type ScannedFile } from "@/lib/api/client";
 import { summarizeRepoFiles } from "@/lib/repoSummary";
+import { capHistory, parseHistory } from "@/lib/chatHistory";
 import {
   announce,
   checkRepoId,
@@ -90,15 +91,15 @@ function saveSession(sessionId: string, messages: Message[], repoName: string) {
       messages,
     };
 
-    const raw = localStorage.getItem(HISTORY_KEY);
-    const history: ChatSession[] = raw ? JSON.parse(raw) : [];
+    const history = parseHistory(localStorage.getItem(HISTORY_KEY)) as ChatSession[];
     const idx = history.findIndex((s) => s.id === sessionId);
     if (idx >= 0) {
       history[idx] = session;
     } else {
       history.unshift(session);
     }
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, 50)));
+    // Answers and source references only, never retrieved code; capped (CM-041).
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(capHistory(history)));
     // Notify other tabs / history page
     window.dispatchEvent(new Event("storage"));
   } catch {
@@ -285,15 +286,21 @@ function AiMessage({ message }: { message: Message }) {
                   </button>
                 ))}
               </div>
-              <div className="h-64">
-                <CodeEditor
-                  value={message.codeBlocks[activeTab]?.code ?? ""}
-                  language={
-                    message.codeBlocks[activeTab]?.language ?? "python"
-                  }
-                  path={message.codeBlocks[activeTab]?.filename ?? "file"}
-                />
-              </div>
+              {message.codeBlocks[activeTab]?.code ? (
+                <div className="h-64">
+                  <CodeEditor
+                    value={message.codeBlocks[activeTab]?.code ?? ""}
+                    language={
+                      message.codeBlocks[activeTab]?.language ?? "python"
+                    }
+                    path={message.codeBlocks[activeTab]?.filename ?? "file"}
+                  />
+                </div>
+              ) : (
+                <p className="p-4 text-sm text-on-surface-variant">
+                  Retrieved code is not kept in your history. Ask again to see it.
+                </p>
+              )}
             </Card>
           )}
         </div>
@@ -380,8 +387,7 @@ export default function ChatPage() {
       const activeSessionId = localStorage.getItem(SESSION_KEY);
       if (activeSessionId) {
         try {
-          const raw = localStorage.getItem(HISTORY_KEY);
-          const history: ChatSession[] = raw ? JSON.parse(raw) : [];
+          const history = parseHistory(localStorage.getItem(HISTORY_KEY)) as ChatSession[];
           const session = history.find((s) => s.id === activeSessionId);
 
           if (session?.messages?.length) {

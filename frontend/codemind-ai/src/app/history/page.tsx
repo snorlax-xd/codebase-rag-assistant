@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { ChevronRight, Clock, MessageSquare, Trash2, RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 
+import { parseHistory } from "@/lib/chatHistory";
 import AppShell from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -36,9 +37,11 @@ function loadHistory(): ChatSession[] {
   try {
     const raw = localStorage.getItem(HISTORY_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
+    // Strip retrieved code from sessions saved by older versions and apply the caps (CM-041).
+    const cleaned = parseHistory(raw);
+    const cleanedJson = JSON.stringify(cleaned);
+    if (cleanedJson !== raw) localStorage.setItem(HISTORY_KEY, cleanedJson);
+    return cleaned
       .filter(isChatSession)
       .map((session) => ({
         id: session.id,
