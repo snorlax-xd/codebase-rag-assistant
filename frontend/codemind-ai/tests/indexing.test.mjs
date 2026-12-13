@@ -82,3 +82,9 @@ test("running before the scan finished says scanning, not 0/0 files", () => {
   assert.equal(v.status, "indexing");
   assert.match(v.lastSync, /Scanning files/);
 });
+
+test("withheld secret chunks are mentioned (CM-030)", () => {
+  const v = repoViewFromStatus({ repo: "r", state: "done", indexed_chunks: 10, skipped_chunks: 0, secret_chunks: 2 });
+  assert.equal(v.status, "synced");
+  assert.match(v.lastSync, /2 withheld \(possible secrets\)/);
+});

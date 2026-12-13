@@ -10,6 +10,8 @@ export type IndexStatus = {
   processed_files?: number;
   indexed_chunks?: number;
   skipped_chunks?: number;
+  secret_chunks?: number;
+  skipped_files?: Record<string, number>;
   error?: string | null;
   started_at?: string | null;
   finished_at?: string | null;
@@ -34,6 +36,7 @@ export function repoViewFromStatus(s: IndexStatus): RepoIndexView {
   const processed = s.processed_files ?? 0;
   const indexed = s.indexed_chunks ?? 0;
   const skipped = s.skipped_chunks ?? 0;
+  const withheld = s.secret_chunks ?? 0;
 
   switch (s.state) {
     case "queued":
@@ -55,7 +58,9 @@ export function repoViewFromStatus(s: IndexStatus): RepoIndexView {
       }
       return {
         status: "synced",
-        lastSync: `${when(s.finished_at)} · ${indexed} chunks${skipped ? `, ${skipped} skipped` : ""}`,
+        lastSync: `${when(s.finished_at)} · ${indexed} chunks${skipped ? `, ${skipped} skipped` : ""}${
+          withheld ? `, ${withheld} withheld (possible secrets)` : ""
+        }`,
       };
     case "failed":
       return {

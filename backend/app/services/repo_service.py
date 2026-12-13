@@ -12,7 +12,8 @@ from fastapi import HTTPException
 from app.config import get_settings
 from app.errors import new_error_id
 from app.repo_paths import InvalidRepoId, InvalidRepoUrl, parse_github_url, repo_dir, repositories_root
-from app.services.file_service import RepoTooLarge, scan_repo, scan_repository
+from app.services.file_service import RepoTooLarge, scan_repo
+from app.services.secret_filter import contains_redaction
 from app.services.embedding_service import EmbeddingAuthError, generate_embedding
 from app.services.qdrant_service import (
     create_collection,
@@ -170,7 +171,12 @@ def index_repository(repo_path: str, on_progress=None):
     repo_name = os.path.basename(os.path.normpath(repo_path))
     # A fresh Qdrant has no collection; without it every upsert fails (CM-025).
     create_collection()
-    scanned_files = scan_repository(repo_path, display_root=f"repositories/{repo_name}")
+    scan = scan_repo(repo_path, display_root=f"repositories/{repo_name}")
+    scanned_files = scan.files
+    skipped_files: dict[str, int] = {}
+    for item in scan.skipped:
+        skipped_files[item["reason"]] = skipped_files.get(item["reason"], 0) + 1
+    secret_chunks = 0
 
     indexed_count = 0
     skipped_count = 0
@@ -184,6 +190,8 @@ def index_repository(repo_path: str, on_progress=None):
                 processed_files=processed_files,
                 indexed_chunks=indexed_count,
                 skipped_chunks=skipped_count,
+                secret_chunks=secret_chunks,
+                skipped_files=skipped_files,
             )
 
     report(0)
@@ -207,6 +215,11 @@ def index_repository(repo_path: str, on_progress=None):
             text_chunks = split_text(content)
 
             for text_chunk in text_chunks:
+
+                if contains_redaction(text_chunk):
+                    # The chunk contained a secret-looking value: never embedded (CM-030).
+                    secret_chunks += 1
+                    continue
 
                 try:
 
@@ -246,6 +259,8 @@ def index_repository(repo_path: str, on_progress=None):
         "total_files": total_files,
         "indexed_chunks": indexed_count,
         "skipped_chunks": skipped_count,
+        "secret_chunks": secret_chunks,
+        "skipped_files": skipped_files,
         "last_error": last_error
     }
 

@@ -5,6 +5,7 @@ from typing import Any
 
 from app.config import get_settings
 from app.parsers.tree_sitter_parser import parse_python_code
+from app.services.secret_filter import IGNORED_DIRECTORIES, redact_secrets, sensitive_reason
 
 _REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 
@@ -85,7 +86,7 @@ def scan_repo(repo_path: str, display_root: str | None = None, read_content: boo
     max_total = settings.max_repo_bytes
     max_file = settings.max_text_file_bytes
     max_depth = settings.max_scan_depth
-    ignored = IGNORE_DIRECTORIES | settings.ignore_directories
+    ignored = IGNORE_DIRECTORIES | IGNORED_DIRECTORIES | settings.ignore_directories
 
     result = ScanResult()
     file_count = 0
@@ -110,6 +111,8 @@ def scan_repo(repo_path: str, display_root: str | None = None, read_content: boo
                 continue
             if entry.is_dir(follow_symlinks=False):
                 if entry.name in ignored:
+                    if entry.name != ".git":
+                        result.skipped.append({"path": shown(entry.path), "reason": "ignored directory"})
                     continue
                 if depth + 1 > max_depth:
                     result.skipped.append({"path": shown(entry.path), "reason": "too deep"})
@@ -127,6 +130,12 @@ def scan_repo(repo_path: str, display_root: str | None = None, read_content: boo
             total_bytes += size
             if total_bytes > max_total:
                 raise RepoTooLarge(f"Repository is larger than {max_total} bytes (MAX_REPO_BYTES).")
+
+            reason = sensitive_reason(entry.name)
+            if reason:
+                # Never read: keys, env files, credential stores, lockfiles (CM-030).
+                result.skipped.append({"path": shown(entry.path), "reason": reason})
+                continue
 
             file_extension = os.path.splitext(entry.name)[1]
             if not read_content or file_extension not in SUPPORTED_EXTENSIONS:
@@ -156,6 +165,10 @@ def scan_repo(repo_path: str, display_root: str | None = None, read_content: boo
                 result.files.append(file_data)
                 continue
 
+            # Secret-looking values never leave this function (CM-030).
+            source_code, secrets = redact_secrets(source_code)
+            if secrets:
+                file_data["secrets_redacted"] = secrets
             file_data["content"] = source_code
             if file_extension == ".py":
                 # Deep parse: extract individual functions and classes
