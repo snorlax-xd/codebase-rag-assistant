@@ -122,9 +122,16 @@ def delete_collection():
 @router.get("/collection-info")
 def collection_info():
     from app.services.qdrant_service import client, COLLECTION_NAME
-    info = client.get_collection(COLLECTION_NAME)
+    try:
+        if not client.collection_exists(COLLECTION_NAME):
+            return {"exists": False, "points_count": 0, "indexed_vectors_count": 0, "status": None}
+        info = client.get_collection(COLLECTION_NAME)
+    except Exception:
+        raise HTTPException(status_code=503, detail="Vector store unavailable")
+    # qdrant-client >= 1.13 dropped CollectionInfo.vectors_count; points_count is the stored chunk count.
     return {
-        "vectors_count": info.vectors_count,
-        "indexed_vectors_count": info.indexed_vectors_count,
-        "status": str(info.status)
+        "exists": True,
+        "points_count": info.points_count or 0,
+        "indexed_vectors_count": info.indexed_vectors_count or 0,
+        "status": str(getattr(info.status, "value", info.status))
     }

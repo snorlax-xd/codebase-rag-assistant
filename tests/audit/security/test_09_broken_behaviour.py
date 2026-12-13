@@ -78,7 +78,6 @@ def test_search_endpoint_on_missing_collection_is_empty_200(client, monkeypatch)
 
 
 # ------------------------------------------------------------------ CM-029
-@pytest.mark.xfail(strict=True, reason="CM-029 not fixed yet")
 def test_collection_info_missing_collection(client):
     QDRANT_MOCK.collection_exists.return_value = False
     r = client.get("/collection-info")
@@ -87,7 +86,6 @@ def test_collection_info_missing_collection(client):
     assert r.json() == {"exists": False, "points_count": 0, "indexed_vectors_count": 0, "status": None}
 
 
-@pytest.mark.xfail(strict=True, reason="CM-029 not fixed yet")
 def test_collection_info_existing_collection(client):
     QDRANT_MOCK.collection_exists.return_value = True
     # qdrant-client 1.18 CollectionInfo has no `vectors_count` attribute any more.
@@ -99,7 +97,6 @@ def test_collection_info_existing_collection(client):
     assert r.json() == {"exists": True, "points_count": 7, "indexed_vectors_count": 0, "status": "green"}
 
 
-@pytest.mark.xfail(strict=True, reason="CM-029 not fixed yet")
 def test_collection_info_qdrant_down(client):
     QDRANT_MOCK.collection_exists.side_effect = ConnectionError("connection refused")
     r = client.get("/collection-info", headers={"Origin": ORIGIN})
