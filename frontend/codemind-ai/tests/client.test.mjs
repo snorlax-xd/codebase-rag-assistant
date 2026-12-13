@@ -1,5 +1,5 @@
 // CM-084: API client must turn every error response into a readable Error message.
-// Run: node --test tests/   (Node >= 22.18 / 23.6 strips TypeScript types; no packages needed)
+// Run: npm test   (Node >= 22.18 / 23.6 strips TypeScript types; no packages needed)
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 
