@@ -123,8 +123,10 @@ def test_index_repo_does_not_embed_outside_files(cid, ws, client, captured):
     assert not leaked, "outside content would be sent to Gemini and stored in Qdrant"
 
 
-def test_index_repo_accepts_nonexistent_repo_silently(ws, client, captured):
-    """Context for CM-001/CM-043: no existence check before queueing."""
+def test_index_repo_rejects_nonexistent_repo(ws, client, captured):
+    """CM-043 (fixed in batch 2): a repo that is not cloned is refused, nothing is queued.
+
+    Until then this test documented the bug (200 "indexing_started" for a missing repo)."""
     r = client.post("/index-repo", params={"repo_name": "does-not-exist"})
     evidence("index-repo-missing", status=r.status_code, response=r.json(), embedded=len(captured.embedded))
-    assert r.status_code == 200 and r.json()["status"] == "indexing_started"
+    assert r.status_code == 404 and captured.embedded == []

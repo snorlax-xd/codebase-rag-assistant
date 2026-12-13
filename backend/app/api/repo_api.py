@@ -51,6 +51,11 @@ async def index_repo(
     background_tasks: BackgroundTasks = None
 ):
     repo_path = f"repositories/{repo_name}"
+    if not Path(repo_path).is_dir():
+        raise HTTPException(
+            status_code=404,
+            detail="Repository is not cloned on the backend. Add it first."
+        )
     background_tasks.add_task(index_repository, repo_path)
     return {
         "status": "indexing_started",
