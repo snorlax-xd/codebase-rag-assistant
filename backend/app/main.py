@@ -3,10 +3,13 @@ from app.api.repo_api import router as repo_router
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from app.security import OriginCheckMiddleware, allowed_hosts, cors_origins
+from app.errors import UnhandledErrorMiddleware
 
 app = FastAPI()
 app.include_router(repo_router)
 
+# Added first = innermost: unhandled errors become a JSON 500 *inside* CORS (CM-083).
+app.add_middleware(UnhandledErrorMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
