@@ -2,6 +2,8 @@ from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, FieldCondition, Filter, MatchValue, VectorParams
 from qdrant_client.models import PointStruct
 import uuid
+
+from app.config import get_settings
 import os
 
 
@@ -88,11 +90,24 @@ def search_similar_chunks(query_embedding, repo_name=None):
             ]
         )
 
+    settings = get_settings()
+    limit = max(1, settings.search_limit)
+    threshold = settings.search_score_threshold or None
+    # Over-fetch so de-duplication cannot leave fewer than `limit` results (CM-035).
     search_results = client.query_points(
         collection_name=COLLECTION_NAME,
         query=query_embedding,
         query_filter=query_filter,
-        limit=5
+        limit=limit * 2,
+        score_threshold=threshold,
     )
-    return search_results.points
+    unique, seen = [], set()
+    for point in search_results.points:  # Qdrant returns them best first
+        payload = point.payload or {}
+        key = (payload.get("path"), payload.get("content"))
+        if key in seen or (threshold is not None and point.score < threshold):
+            continue
+        seen.add(key)
+        unique.append(point)
+    return unique[:limit]
 

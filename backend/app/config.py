@@ -55,6 +55,8 @@ class Settings:
         self.qdrant_collection = os.getenv("QDRANT_COLLECTION", "codebase_chunks")
         self.embedding_dim = _int_env("EMBEDDING_DIM", 3072)
         self.search_limit = _int_env("SEARCH_LIMIT", 5)
+        # Minimum similarity score for a retrieved chunk; 0 = no threshold (CM-035).
+        self.search_score_threshold = _float_env("SEARCH_SCORE_THRESHOLD", 0.0)
 
         self.google_api_key = os.getenv("GOOGLE_API_KEY")
         self.embedding_model = os.getenv(

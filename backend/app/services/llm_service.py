@@ -43,7 +43,6 @@ def get_client():
         client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=timeout_ms))
     return client
 
-MAX_CONTEXT_CHARS = 12000
 
 
 # ======================================================
@@ -78,6 +77,7 @@ def _as_chunk(chunk: object) -> dict:
 def build_prompt(query: str, context_chunks: list) -> str:
     """User content: tagged excerpts first, then the question (outside every excerpt)."""
     tag = secrets.token_hex(8)
+    budget = get_settings().max_context_chars
     blocks: list[str] = []
     used = 0
     for raw in context_chunks:
@@ -85,8 +85,8 @@ def build_prompt(query: str, context_chunks: list) -> str:
         content = str(chunk.get("content") or "").strip()
         if not content:
             continue
-        if used + len(content) > MAX_CONTEXT_CHARS:
-            break
+        if used + len(content) > budget:
+            continue  # this chunk does not fit; smaller ones after it still may (CM-035)
         used += len(content)
         path = str(chunk.get("path") or "unknown").replace("\\", "/").replace(" ", "%20")
         start = int(chunk.get("start_line") or 0)
