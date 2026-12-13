@@ -18,3 +18,11 @@ Gemini API facts checked against the official reference on 2026-12-14: `POST /v1
 
 Checks after C1: backend suite **398 passed** (new: `test_19`–`test_23`); frontend 35 pass, tsc clean, lint 0 errors, build OK; `audit/local/smoke.ps1` all ok; live: `/health` ok/degraded, backend without any key serves `/` and answers 503 on `/search`.
 Not verified: real Gemini behaviour (dummy key); `SEARCH_SCORE_THRESHOLD` and `EMBEDDING_BATCH_SIZE` need tuning with a real key (optional C4).
+
+## Batch C2 — chunking (decision D4)
+
+| Commit | Issue | Change |
+|---|---|---|
+| `1acf301` | CM-033 | `services/chunker.py`: tree-sitter pieces for Python, JavaScript, TypeScript/TSX, Java (functions with decorators and doc comment; class header + each method once; module-level code kept); line windows for other languages; `CHUNK_MAX_CHARS` 2000, `CHUNK_OVERLAP_LINES` 2; a single huge line sliced; syntax errors still index every line. |
+
+Tests: `test_24_chunking.py` (11): per-language fixtures, boundaries, no duplicates, exact line ranges, module-level code, huge single line, empty file, syntax errors. Also run over 139 files of this repository (Python, TS/TSX, JS, Markdown): 2,415 chunks, every range exact, no oversized chunk, no non-blank line lost. Backend suite 409 passed. Existing indexes must be re-indexed.
