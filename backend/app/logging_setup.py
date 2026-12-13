@@ -32,6 +32,17 @@ class RedactingFormatter(logging.Formatter):
         return redact(super().format(record))
 
 
+class RedactingWrapper(logging.Formatter):
+    """Redact the output of an existing formatter (keeps uvicorn's custom fields working)."""
+
+    def __init__(self, inner: logging.Formatter) -> None:
+        super().__init__()
+        self.inner = inner
+
+    def format(self, record: logging.LogRecord) -> str:
+        return redact(self.inner.format(record))
+
+
 def configure_logging() -> None:
     """Install one redacting stderr handler on the root logger (idempotent)."""
     root = logging.getLogger()
@@ -42,8 +53,9 @@ def configure_logging() -> None:
     handler._codemind = True  # type: ignore[attr-defined]
     root.addHandler(handler)
     root.setLevel(os.getenv("LOG_LEVEL", "INFO").upper())
-    # uvicorn's own loggers propagate to root unless configured otherwise; make sure the
-    # access/error loggers are redacted too.
+    # uvicorn's loggers have their own handlers and formatters (with custom fields such
+    # as %(levelprefix)s): wrap them so their output is redacted too.
     for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
         for h in logging.getLogger(name).handlers:
-            h.setFormatter(RedactingFormatter(h.formatter._fmt if h.formatter else None))  # type: ignore[union-attr]
+            if not isinstance(h.formatter, RedactingWrapper):
+                h.setFormatter(RedactingWrapper(h.formatter or logging.Formatter()))

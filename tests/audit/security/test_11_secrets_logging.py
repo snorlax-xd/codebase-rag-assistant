@@ -91,3 +91,16 @@ def test_generation_does_not_log_the_answer(monkeypatch, caplog):
     with caplog.at_level(logging.DEBUG):
         assert llm_service.generate_response("q", ["ctx"]) == "SECRET-ANSWER-TEXT-99"
     assert all("SECRET-ANSWER-TEXT-99" not in r.getMessage() for r in caplog.records)
+
+
+def test_uvicorn_formatters_keep_working_and_are_redacted():
+    """configure_logging() wraps uvicorn's formatters instead of replacing them: their
+    custom fields (%(levelprefix)s, access-log fields) must still format."""
+    from uvicorn.logging import AccessFormatter, DefaultFormatter
+    record = logging.LogRecord("uvicorn.error", logging.INFO, __file__, 1, "key=%s", (KEY,), None)
+    out = logging_setup.RedactingWrapper(DefaultFormatter("%(levelprefix)s %(message)s", use_colors=False)).format(record)
+    assert KEY not in out and "INFO" in out
+    access = logging.LogRecord("uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d',
+                               ("127.0.0.1:1", "GET", f"/x?key={KEY}", "1.1", 200), None)
+    out = logging_setup.RedactingWrapper(AccessFormatter(use_colors=False)).format(access)
+    assert KEY not in out and "200" in out

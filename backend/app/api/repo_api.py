@@ -143,6 +143,7 @@ def _run_index(repo_name: str, repo_path: str):
             on_progress=lambda **counts: index_status.update(repo_name, **counts),
         )
     except EmbeddingAuthError:
+        logger.warning("Indexing %s stopped: Gemini rejected the API key", repo_name)
         index_status.update(repo_name, state="failed", error=KEY_REJECTED)
         return
     except RepoTooLarge as error:
@@ -156,6 +157,8 @@ def _run_index(repo_name: str, repo_path: str):
         return
 
     indexed, skipped = result["indexed_chunks"], result["skipped_chunks"]
+    logger.info("Indexing %s finished: %d indexed, %d skipped, %d withheld (secrets), skipped files %s",
+                repo_name, indexed, skipped, result["secret_chunks"], result["skipped_files"])
     if indexed == 0 and skipped > 0:
         error_id = new_error_id()
         logger.warning("Indexing %s stored no chunk (error id %s); last error: %s",

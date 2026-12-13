@@ -28,6 +28,7 @@ function Write-Line([string]$s) { $lines.Add($s); Write-Host $s }
 function New-Fixtures {
     $ok = Join-Path $Repos "cm-adv-ok"; New-Item -ItemType Directory -Force $ok | Out-Null
     Set-Content -Encoding utf8 (Join-Path $ok "main.py") "def ok():`n    return 1`n"
+    Set-Content -Encoding utf8 (Join-Path $ok ".env") "TOKEN=CM-ADV-FAKE-SECRET-123`n"
     $loop = Join-Path $Repos "cm-adv-loop"; New-Item -ItemType Directory -Force $loop | Out-Null
     Set-Content -Encoding utf8 (Join-Path $loop "main.py") "def loop():`n    return 1`n"
     if (-not (Test-Path (Join-Path $loop "self"))) { cmd /c mklink /J "$loop\self" "$loop" | Out-Null }
@@ -69,9 +70,9 @@ Write-Line ("== adversarial pass {0:yyyy-MM-ddTHH:mm:ss} against {1}" -f (Get-Da
 # 1. Host / Origin / Sec-Fetch-Site
 Invoke-Probe "host-evil"                 GET  "/" @("Host: evil.example")
 Invoke-Probe "origin-evil-post-clone"    POST "/clone-repo?repo_url=https://github.com/owner/repo" @("Origin: http://evil.example")
-Invoke-Probe "cross-site-get-scan"       GET  "/scan-repo?repo_name=cm-adv-ok" @("Origin: http://evil.example", "Sec-Fetch-Site: cross-site")
+Invoke-Probe "cross-site-get-list"       GET  "/repo-files?repo_name=cm-adv-ok" @("Origin: http://evil.example", "Sec-Fetch-Site: cross-site")
 Invoke-Probe "cross-site-get-search"     GET  "/search?query=x&repo_name=cm-adv-ok" @("Sec-Fetch-Site: cross-site")
-Invoke-Probe "same-origin-get-scan"      GET  "/scan-repo?repo_name=cm-adv-ok" @("Origin: http://localhost:3000", "Sec-Fetch-Site: same-site")
+Invoke-Probe "same-origin-get-list"      GET  "/repo-files?repo_name=cm-adv-ok" @("Origin: http://localhost:3000", "Sec-Fetch-Site: same-site")
 Invoke-Probe "docs"                      GET  "/docs"
 Invoke-Probe "openapi"                   GET  "/openapi.json"
 
@@ -85,13 +86,26 @@ $names = [ordered]@{
     "trailing-dot"  = "cm-adv-ok.";             "trailing-space"= "cm-adv-ok%20";
     "long-201"      = ("a" * 201)
 }
-foreach ($k in $names.Keys) { Invoke-Probe ("scan-" + $k) GET ("/scan-repo?repo_name=" + $names[$k]) }
+foreach ($k in $names.Keys) { Invoke-Probe ("list-" + $k) GET ("/repo-files?repo_name=" + $names[$k]) }
 Invoke-Probe "index-dotdot"              POST "/index-repo?repo_name=.."
 Invoke-Probe "status-dotdot"             GET  "/index-status?repo_name=.."
 
+# 2b. One-file endpoint (/repo-file, after A2): traversal, drive, junction, sensitive file
+$filePaths = [ordered]@{
+    "file-ok"          = "main.py";
+    "file-dotdot"      = "..%2Fcm-adv-loop%2Fmain.py";
+    "file-dotdot-bs"   = "..%5C..%5Capp%5Cmain.py";
+    "file-drive"       = "C%3A%5CWindows%5Cwin.ini";
+    "file-unc"         = "%5C%5Chost%5Cshare%5Cx";
+    "file-ads"         = "main.py%3A%3A%24DATA";
+    "file-env"         = ".env"
+}
+foreach ($k in $filePaths.Keys) { Invoke-Probe $k GET ("/repo-file?repo_name=cm-adv-ok&path=" + $filePaths[$k]) }
+Invoke-Probe "file-junction"             GET  "/repo-file?repo_name=cm-adv-loop&path=self%2Fmain.py"
+
 # 3. Links and size
-Invoke-Probe "scan-junction-loop"        GET  "/scan-repo?repo_name=cm-adv-loop" @() 90
-Invoke-Probe "scan-oversized"            GET  "/scan-repo?repo_name=cm-adv-big" @() 90
+Invoke-Probe "list-junction-loop"        GET  "/repo-files?repo_name=cm-adv-loop" @() 90
+Invoke-Probe "list-oversized"            GET  "/repo-files?repo_name=cm-adv-big" @() 90
 
 # 4. Clone URL strings (rejected before git runs after A1; skipped before A1 to avoid real clones)
 if ($env:CM_ADV_CLONE -eq "1") {
