@@ -3,7 +3,7 @@
 Phase: 0 — Audit, security & stabilization only (no rebrand, redesign, new features, stack changes, or large rewrites).
 
 ## Current step
-**Step 5 — Issue register + static analysis: COMPLETE.** Waiting for instruction to begin Step 6.
+**Step 5 — Issue register + static analysis: COMPLETE.** **Local Windows baseline (03c): COMPLETE** on branch `audit/local-setup` (not pushed). Waiting for instruction to begin Step 6.
 Base ref used: `main` @ `334fd2b` (per 03b recommendation; user referred to it as the "agreed base ref").
 
 ## Decisions
@@ -35,6 +35,7 @@ Recorded 2026-12-13 from the user.
 - [x] Push (user-approved): branch → `claude/quirky-pasteur-cn2qr7`; tag push blocked (403), hash recorded.
 - [x] Step 4.5: `audit/03b_BRANCH_DELTA.md` + full diff `audit/03b_feature-next-phase.diff`. Read-only; feature branch exercised on a scratch export with Gemini/Qdrant stubbed. Nothing merged or modified.
 - [x] Step 5: `audit/ISSUES.md` (71 issues, CM-001…CM-072, severity blank), `audit/04_STATIC_ANALYSIS.md`, `audit/05_DEAD_CODE_AND_DEPS.md`. Tools ran on a scratch export; gitleaks on all refs. No app code changed, nothing deleted.
+- [x] Local baseline (2026-12-13, user's Windows PC, PowerShell 5.1, no Docker): `audit/03c_LOCAL_BASELINE.md` + scripts `audit/local/{start-all,stop-all,status,common}.ps1`. Branch `audit/local-setup` from `claude/quirky-pasteur-cn2qr7` @ `1656d1a`; app code verified = `334fd2b`. Python 3.11.16 (uv), Qdrant 1.20.3 (SHA-256 verified) at `C:\qdrant`, all services bound to 127.0.0.1 only (netstat-verified). Dummy key, no Gemini calls, no clones. Nothing under `backend/`/`frontend/` modified. New candidate findings W1–W8 in 03c §4 (notably **W1 DNS rebinding: no Host-header check on backend or Qdrant**, W2 cross-site simple GETs, W3 `127.0.0.1:3000` origin rejected by CORS, W4 `.venv` not gitignored) — to be added to `ISSUES.md`.
 
 ## Open findings
 **Single source of truth: `audit/ISSUES.md`** (71 issues; status confirmed/unconfirmed; severity not yet classified). Highlights:
@@ -53,7 +54,7 @@ Recorded 2026-12-13 from the user.
 - Docker image builds (backend + frontend) UNVERIFIED: build containers have no egress in this sandbox (`deb.debian.org` unresolvable, npm registry unreachable).
 
 ## Pending user actions
-- [ ] Local Windows run (PowerShell 5.1, no Docker) is being done by the user in a separate local session on branch `audit/local-setup` → expected output `audit/03c_LOCAL_BASELINE.md`, `audit/local/`.
+- [x] Local Windows run (PowerShell 5.1, no Docker) on branch `audit/local-setup` → `audit/03c_LOCAL_BASELINE.md`, `audit/local/`. Committed locally, **not pushed** (user to decide push/merge).
 - [~] *Superseded by Decision 1 (no Docker):* ~~User to run `docker compose up --build` on their own machine~~ and share the result (exit status + errors). Expected from static analysis/baseline: backend exits at import unless `GOOGLE_API_KEY` is supplied; frontend image may fail if a local `node_modules` exists (misplaced `.dockerignore`). Record outcome in `03_BASELINE.md` rows 21–22.
 - [~] *Superseded by Decision 1 (not deployed):* ~~Confirm which branch/commit is deployed on Railway and Vercel~~ (dashboards show the commit SHA; or check whether the backend's public `/openapi.json` lists `/index-status` → indicates `feature-next-phase`). If it is `feature-next-phase`, production chat is returning 500s.
 - [x] Decide audit target → Decision 2 (`main` + selective ports).
@@ -61,6 +62,9 @@ Recorded 2026-12-13 from the user.
 - Not yet exercised (need GitHub egress / mocked Gemini): `/clone-repo`, `/index-repo`, `/search`, `/ask`. Remaining runtime checks queued: symlinks in clones, odd clone URLs (`..`, query strings), Monaco language IDs.
 
 ## How to resume
+**Local Windows PC (current, `C:\Users\Lenovo\Desktop\cm-test`):** `git checkout audit/local-setup`; start with `powershell -ExecutionPolicy Bypass -File audit\local\start-all.ps1`, open `http://localhost:3000`, stop with `audit\local\stop-all.ps1` (details: `03c_LOCAL_BASELINE.md` §5). The container paths below (`/home/user/…`, `/tmp/claude-0/…`, local tag `pre-audit`) belonged to the earlier cloud session and do not exist on this PC; rollback point remains `334fd2b` (remote tag `stable-post-recovery`).
+
+Earlier cloud session:
 1. `cd /home/user/codebase-rag-assistant && git checkout audit/phase0`
 2. Rollback point for everything: commit `334fd2b` (`git checkout 334fd2b`, or `pre-audit` / `stable-post-recovery` tag where present). `git diff 334fd2b` shows all audit changes.
 3. Read this file, then continue with the next step the user specifies.
