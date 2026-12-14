@@ -10,17 +10,12 @@ import {
   type Node,
 } from "@xyflow/react";
 
-import type { ScannedFile } from "@/lib/api/client";
+import type { GraphData } from "@/lib/importGraph";
 
 type ArchitectureFlowProps = {
-  files: ScannedFile[];
+  data: GraphData;
   repoName: string | null;
-  loading?: boolean;
-  error?: string | null;
 };
-
-const MAX_FILES = 120;
-const MAX_DIRECTORIES = 24;
 
 function nodeStyle(accent: "primary" | "secondary" | "tertiary", directory = false) {
   const colors = {
@@ -49,157 +44,105 @@ function accentForLanguage(language: string): "primary" | "secondary" | "tertiar
   return "primary";
 }
 
-function relativePath(file: ScannedFile): string {
-  const normalized = file.path.replace(/\\/g, "/");
-  const parts = normalized.split("/").filter(Boolean);
-  const repoMarkerIndex = parts.findIndex((part) => part === "repositories");
+const ROOT_NODE = "dir:/"; // files at the repository root hang off the repo node
 
-  if (repoMarkerIndex >= 0) {
-    return parts.slice(repoMarkerIndex + 2).join("/") || file.file_name;
-  }
-
-  return parts.slice(-3).join("/") || file.file_name;
-}
-
-function topDirectory(file: ScannedFile): string {
-  const rel = relativePath(file);
-  const first = rel.split("/").filter(Boolean)[0];
-  return first && first !== file.file_name ? first : "root";
-}
-
-function importCandidates(content: string): string[] {
-  const matches = new Set<string>();
-  const patterns = [
-    /(?:import|from)\s+["']?([@\w./-]+)["']?/g,
-    /require\(["']([@\w./-]+)["']\)/g,
-  ];
-
-  for (const pattern of patterns) {
-    let match: RegExpExecArray | null;
-    while ((match = pattern.exec(content)) !== null) {
-      const lastSegment = match[1].split("/").pop()?.replace(/\.[^.]+$/, "");
-      if (lastSegment) matches.add(lastSegment);
-    }
-  }
-
-  return Array.from(matches);
-}
-
-function buildGraph(files: ScannedFile[]) {
-  const visibleFiles = files.slice(0, MAX_FILES);
-  const directoryNames = Array.from(new Set(visibleFiles.map(topDirectory))).slice(0, MAX_DIRECTORIES);
+function buildGraph(data: GraphData, repoName: string | null) {
   const nodes: Node[] = [];
   const edges: Edge[] = [];
-  const edgeSet = new Set<string>();
 
-  directoryNames.forEach((directory, index) => {
+  nodes.push({
+    id: ROOT_NODE,
+    position: { x: 80, y: -120 },
+    data: { label: repoName ?? "repository" },
+    style: nodeStyle("primary", true),
+  });
+  // A wide grid suits the wide canvas: about twice as many columns as rows.
+  const columns = Math.max(6, Math.ceil(Math.sqrt(data.files.length * 2)));
+  const dirColumns = Math.max(5, Math.ceil(columns * 0.8));
+  const dirRows = Math.ceil(data.directories.length / dirColumns);
+  const fileTop = 40 + Math.max(dirRows, 1) * 160;
+
+  data.directories.forEach((directory, index) => {
     nodes.push({
       id: `dir:${directory}`,
-      position: { x: 80 + (index % 5) * 260, y: 40 + Math.floor(index / 5) * 220 },
-      data: { label: directory },
+      position: { x: 80 + (index % dirColumns) * 260, y: 40 + Math.floor(index / dirColumns) * 160 },
+      data: { label: `${directory}/` },
       style: nodeStyle("secondary", true),
     });
   });
 
-  const fileIdByStem = new Map<string, string>();
-  visibleFiles.forEach((file, index) => {
-    const id = `file:${index}`;
-    const stem = file.file_name.replace(/\.[^.]+$/, "");
-    fileIdByStem.set(stem, id);
-  });
-
-  visibleFiles.forEach((file, index) => {
-    const directory = topDirectory(file);
-    const id = `file:${index}`;
-    const col = index % 6;
-    const row = Math.floor(index / 6);
-
+  data.files.forEach((file, index) => {
+    const id = `file:${file.path}`;
+    const col = index % columns;
+    const row = Math.floor(index / columns);
     nodes.push({
       id,
-      position: { x: 120 + col * 210, y: 180 + row * 150 },
-      data: { label: file.file_name },
+      position: { x: 120 + col * 210, y: fileTop + row * 120 },
+      data: { label: file.name },
       style: nodeStyle(accentForLanguage(file.language)),
     });
-
-    const directoryEdge = `dir:${directory}->${id}`;
-    if (directoryNames.includes(directory) && !edgeSet.has(directoryEdge)) {
-      edgeSet.add(directoryEdge);
-      edges.push({
-        id: directoryEdge,
-        source: `dir:${directory}`,
-        target: id,
-        style: { stroke: "#4edea3", strokeWidth: 1.3, opacity: 0.45 },
-      });
-    }
-
-    for (const candidate of importCandidates(file.content ?? "")) {
-      const targetId = fileIdByStem.get(candidate);
-      if (!targetId || targetId === id) continue;
-
-      const importEdge = `${id}->${targetId}`;
-      if (edgeSet.has(importEdge)) continue;
-      edgeSet.add(importEdge);
-      edges.push({
-        id: importEdge,
-        source: id,
-        target: targetId,
-        animated: true,
-        style: { stroke: "#c0c1ff", strokeWidth: 1.6, opacity: 0.72 },
-      });
-    }
+    const parent = file.directory ? `dir:${file.directory}` : ROOT_NODE;
+    edges.push({
+      id: `${parent}->${id}`,
+      source: parent,
+      target: id,
+      style: { stroke: "#4edea3", strokeWidth: 1.3, opacity: 0.45 },
+    });
   });
+
+  for (const edge of data.edges) {
+    edges.push({
+      id: `import:${edge.from}->${edge.to}`,
+      source: `file:${edge.from}`,
+      target: `file:${edge.to}`,
+      animated: true,
+      style: { stroke: "#c0c1ff", strokeWidth: 1.6, opacity: 0.72 },
+    });
+  }
 
   return { nodes, edges };
 }
 
-export default function ArchitectureFlow({
-  files,
-  repoName,
-  loading = false,
-  error = null,
-}: ArchitectureFlowProps) {
-  const { nodes, edges } = useMemo(() => buildGraph(files), [files]);
+export default function ArchitectureFlow({ data, repoName }: ArchitectureFlowProps) {
+  const { nodes, edges } = useMemo(() => buildGraph(data, repoName), [data, repoName]);
 
   return (
     <div className="relative h-full w-full">
-      {(loading || error || !repoName || files.length === 0) && (
-        <div className="absolute left-1/2 top-4 z-20 -translate-x-1/2 rounded-full border border-outline-variant bg-surface-container-low px-4 py-1.5 font-mono text-xs text-on-surface-variant">
-          {loading
-            ? `Loading architecture for ${repoName}...`
-            : error
-              ? error
-              : repoName
-                ? "No scanned files found for this repository."
-                : "Select a repository to generate its architecture."}
-        </div>
-      )}
-
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_30%_40%,rgba(192,193,255,0.08),transparent_50%),radial-gradient(ellipse_at_70%_60%,rgba(78,222,163,0.06),transparent_50%)]"
       />
 
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        fitView
-        defaultEdgeOptions={{ type: "smoothstep", style: { strokeWidth: 1.5 } }}
-        proOptions={{ hideAttribution: true }}
-        className="bg-transparent"
-      >
-        <Background gap={28} size={1} color="rgba(255,255,255,0.035)" />
-        <Controls />
-        <MiniMap
-          nodeColor={(node) => {
-            const style = node.style as { border?: string } | undefined;
-            if (style?.border?.includes("#ffb2b7")) return "#ffb2b7";
-            if (style?.border?.includes("#4edea3")) return "#4edea3";
-            return "#c0c1ff";
-          }}
-          maskColor="rgba(10, 10, 10, 0.85)"
-          className="!rounded-lg !border-outline-variant/80 !shadow-[0_0_24px_rgba(0,0,0,0.5)]"
-        />
-      </ReactFlow>
+      {data.files.length > 0 && (
+        <ReactFlow
+          key={repoName ?? ""}
+          nodes={nodes}
+          edges={edges}
+          fitView
+          minZoom={0.1}
+          // Keep nodes clear of the page's corner panels (CM-098).
+          fitViewOptions={{ padding: { top: "60px", right: "340px", bottom: "120px", left: "340px" } }}
+          defaultEdgeOptions={{ type: "smoothstep", style: { strokeWidth: 1.5 } }}
+          proOptions={{ hideAttribution: true }}
+          colorMode="dark"
+          className="bg-transparent"
+        >
+          <Background gap={28} size={1} color="rgba(255,255,255,0.035)" />
+          <Controls position="bottom-center" orientation="horizontal" />
+          <MiniMap
+            position="bottom-right"
+            bgColor="#131313"
+            nodeColor={(node) => {
+              const style = node.style as { border?: string } | undefined;
+              if (style?.border?.includes("#ffb2b7")) return "#ffb2b7";
+              if (style?.border?.includes("#4edea3")) return "#4edea3";
+              return "#c0c1ff";
+            }}
+            maskColor="rgba(10, 10, 10, 0.7)"
+            className="!rounded-lg !border !border-outline-variant/80 !shadow-[0_0_24px_rgba(0,0,0,0.5)]"
+          />
+        </ReactFlow>
+      )}
     </div>
   );
 }

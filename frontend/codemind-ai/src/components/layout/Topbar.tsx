@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import {
-  Bell,
   ChevronDown,
   FileCode2,
   Menu,
@@ -12,21 +11,26 @@ import {
   Terminal,
   Zap,
 } from "lucide-react";
-import { usePathname } from "next/navigation";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
-import { APP_NAME, DEFAULT_REPO } from "@/lib/constants/navigation";
-import { scanRepo, type ScannedFile } from "@/lib/api/client";
+import { APP_NAME } from "@/lib/constants/navigation";
+import { listRepoFiles, type ScannedFile } from "@/lib/api/client";
+import { relativeRepoPath } from "@/lib/fileTree";
+import { readActiveRepo, setActiveRepo as makeActive } from "@/lib/repoId";
 import { easePremium } from "@/lib/motion/presets";
 import { cn } from "@/lib/utils/cn";
 
 type TopbarProps = {
   title?: string;
   showBrand?: boolean;
-  showRepoPills?: boolean;
   showContextButton?: boolean;
   showRunAnalysis?: boolean;
   onRunAnalysis?: () => void;
+  runAnalysisBusy?: boolean;
+  contextOpen?: boolean;
+  onToggleContext?: () => void;
   actions?: React.ReactNode;
   onMenuClick?: () => void;
 };
@@ -36,8 +40,13 @@ type StoredRepo = {
   url?: string;
 };
 
-const ACTIVE_REPO_KEY = "codemind_active_repo";
 const REPOS_KEY = "codemind_repos";
+const MENU_FILE_LIMIT = 8;
+
+type FilesMenu =
+  | { status: "idle" | "loading" }
+  | { status: "error"; message: string }
+  | { status: "ready"; files: ScannedFile[]; total: number };
 
 function loadStoredRepos(): StoredRepo[] {
   try {
@@ -54,34 +63,30 @@ function loadStoredRepos(): StoredRepo[] {
   }
 }
 
-export function setStoredActiveRepo(repoName: string) {
-  localStorage.setItem(ACTIVE_REPO_KEY, repoName);
-  window.dispatchEvent(
-    new CustomEvent("codemind-active-repo-change", { detail: repoName })
-  );
-}
 
 export default function Topbar({
   title,
   showBrand = false,
-  showRepoPills = false,
   showContextButton = false,
   showRunAnalysis = false,
   onRunAnalysis,
+  runAnalysisBusy = false,
+  contextOpen = false,
+  onToggleContext,
   actions,
   onMenuClick,
 }: TopbarProps) {
   const pathname = usePathname();
-  const [activeRepo, setActiveRepo] = useState(DEFAULT_REPO);
+  const router = useRouter();
+  const [activeRepo, setActiveRepo] = useState<string | null>(null);
   const [repoMenuOpen, setRepoMenuOpen] = useState(false);
   const [repos, setRepos] = useState<StoredRepo[]>([]);
-  const [repoFiles, setRepoFiles] = useState<ScannedFile[]>([]);
+  const [filesMenu, setFilesMenu] = useState<FilesMenu>({ status: "idle" });
 
   // ── Sync active repo from localStorage and listen for changes ──
   useEffect(() => {
     const syncActiveRepo = () => {
-      const stored = localStorage.getItem(ACTIVE_REPO_KEY);
-      setActiveRepo(stored || DEFAULT_REPO);
+      setActiveRepo(readActiveRepo());
       setRepos(loadStoredRepos());
     };
 
@@ -99,24 +104,29 @@ export default function Topbar({
   // ── Fetch files for the active repo when dropdown opens ──
   useEffect(() => {
     if (!repoMenuOpen) return;
-    const currentRepo = localStorage.getItem(ACTIVE_REPO_KEY);
-    if (!currentRepo || currentRepo === DEFAULT_REPO) return;
+    const currentRepo = readActiveRepo();
+    if (!currentRepo) return;
 
     (async () => {
+      setFilesMenu({ status: "loading" });
       try {
-        const data = await scanRepo(currentRepo);
-        setRepoFiles((data.files ?? []).slice(0, 8));
-      } catch {
-        setRepoFiles([]);
+        const data = await listRepoFiles(currentRepo);
+        const files = data.files ?? [];
+        setFilesMenu({ status: "ready", files: files.slice(0, MENU_FILE_LIMIT), total: files.length });
+      } catch (err: unknown) {
+        setFilesMenu({
+          status: "error",
+          message: err instanceof Error ? err.message : "Could not load files.",
+        });
       }
     })();
   }, [repoMenuOpen]);
 
   // ── Selecting a repo: ONLY updates active repo, does NOT navigate ──
   const handleRepoSelect = (repoName: string) => {
-    setStoredActiveRepo(repoName);
-    setActiveRepo(repoName);
-    setRepoFiles([]); // reset files so they reload for new repo
+    makeActive(repoName);
+    setActiveRepo(readActiveRepo());
+    setFilesMenu({ status: "idle" }); // reloads for the new repo next time the menu opens
     setRepoMenuOpen(false);
   };
 
@@ -124,10 +134,12 @@ export default function Topbar({
   const handleFileSelect = (file: ScannedFile) => {
     localStorage.setItem(
       "codemind_prefill_query",
-      `Explain ${file.file_name} in ${activeRepo}`
+      `Explain ${relativeRepoPath(file.path)} in ${activeRepo}`
     );
     setRepoMenuOpen(false);
-    window.location.href = "/chat";
+    // Client-side navigation; if Chat is already open it picks the text up from this event.
+    window.dispatchEvent(new Event("codemind-prefill"));
+    router.push("/chat");
   };
 
   const repoButton = (
@@ -142,7 +154,9 @@ export default function Topbar({
         className="flex items-center gap-2 rounded-lg border border-outline-variant/80 bg-surface-container-highest/80 px-3 py-1.5 font-code-sm text-sm text-on-surface-variant backdrop-blur-sm transition hover:border-primary/50"
       >
         <Terminal size={16} className="text-secondary" />
-        <span className="max-w-40 truncate">{activeRepo}</span>
+        <span className={cn("max-w-24 truncate md:max-w-40", !activeRepo && "italic opacity-70")}>
+          {activeRepo ?? "No repository"}
+        </span>
         <ChevronDown
           size={14}
           className={repoMenuOpen ? "rotate-180 transition" : "transition"}
@@ -190,14 +204,24 @@ export default function Topbar({
 
             <div className="max-h-64 overflow-y-auto p-2">
               <p className="px-2 py-1 font-mono text-[10px] uppercase tracking-widest text-on-surface-variant">
-                Files in {activeRepo}
+                {activeRepo ? `Files in ${activeRepo}` : "Files"}
               </p>
-              {repoFiles.length === 0 ? (
+              {!activeRepo ? (
+                <p className="px-2 py-2 text-xs text-on-surface-variant">
+                  Select or add a repository to see its files.
+                </p>
+              ) : filesMenu.status === "error" ? (
+                <p className="px-2 py-2 text-xs text-tertiary">{filesMenu.message}</p>
+              ) : filesMenu.status !== "ready" ? (
                 <p className="px-2 py-2 text-xs text-on-surface-variant">
                   Loading files...
                 </p>
+              ) : filesMenu.files.length === 0 ? (
+                <p className="px-2 py-2 text-xs text-on-surface-variant">
+                  No supported source files found.
+                </p>
               ) : (
-                repoFiles.map((file) => (
+                filesMenu.files.map((file) => (
                   <button
                     key={file.path}
                     type="button"
@@ -209,6 +233,15 @@ export default function Topbar({
                   </button>
                 ))
               )}
+              {filesMenu.status === "ready" && filesMenu.total > filesMenu.files.length && (
+                <Link
+                  href="/semantic-search"
+                  onClick={() => setRepoMenuOpen(false)}
+                  className="block px-2 py-1.5 text-xs text-primary hover:underline"
+                >
+                  +{filesMenu.total - filesMenu.files.length} more — open Files
+                </Link>
+              )}
             </div>
           </div>
         </>
@@ -218,7 +251,7 @@ export default function Topbar({
 
   return (
     <header className="topbar-glass sticky top-0 z-50 flex h-16 shrink-0 items-center justify-between px-[var(--container-padding)]">
-      <div className="flex items-center gap-4">
+      <div className="flex min-w-0 items-center gap-2 md:gap-4">
         <motion.button
           type="button"
           whileTap={{ scale: 0.95 }}
@@ -230,7 +263,7 @@ export default function Topbar({
         </motion.button>
 
         {showBrand ? (
-          <h1 className="font-display text-2xl font-bold text-primary">
+          <h1 className="hidden truncate font-display text-lg font-bold text-primary sm:block md:text-2xl">
             {APP_NAME}
           </h1>
         ) : (
@@ -238,7 +271,7 @@ export default function Topbar({
             initial={{ opacity: 0, y: -4 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ ease: easePremium }}
-            className="font-display text-2xl font-bold text-primary"
+            className="hidden truncate font-display text-lg font-bold text-primary sm:block md:text-2xl"
           >
             {title}
           </motion.h1>
@@ -248,66 +281,56 @@ export default function Topbar({
         <motion.div
           initial={{ opacity: 0, scale: 0.96 }}
           animate={{ opacity: 1, scale: 1 }}
-          className="hidden md:flex"
+          className="flex shrink-0"
         >
           {repoButton}
         </motion.div>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex shrink-0 items-center gap-1 md:gap-3">
         {actions}
 
-        {showContextButton && (
+        {showContextButton && onToggleContext && (
+          // Shows or hides Chat's repository context panel (decision D1); the panel itself
+          // only fits from the xl breakpoint, so the toggle appears there too.
           <Button
             variant="secondary"
             size="sm"
-            className="hidden border-primary/20 shadow-[0_0_24px_rgba(128,131,255,0.12)] sm:flex"
+            onClick={onToggleContext}
+            aria-pressed={contextOpen}
+            aria-controls="chat-context-panel"
+            className="hidden border-primary/20 shadow-[0_0_24px_rgba(128,131,255,0.12)] xl:flex"
           >
-            <Zap size={16} className="fill-primary text-primary" />
-            Right Contextual Intelligence
+            <Zap size={16} className={contextOpen ? "fill-primary text-primary" : "text-primary"} />
+            {contextOpen ? "Hide context" : "Show context"}
           </Button>
         )}
 
-        {showRunAnalysis && (
+        {showRunAnalysis && onRunAnalysis && (
           <Button
             variant="accent"
             size="sm"
             onClick={onRunAnalysis}
-            className="shadow-[0_0_28px_rgba(128,131,255,0.35)]"
+            disabled={runAnalysisBusy}
+            title="Rescan the repository's files and rebuild the graph"
+            className="hidden shadow-[0_0_28px_rgba(128,131,255,0.35)] sm:inline-flex"
           >
-            <Sparkles size={16} />
-            RUN ANALYSIS
+            <Sparkles size={16} className={runAnalysisBusy ? "animate-spin" : undefined} />
+            {runAnalysisBusy ? "ANALYZING..." : "RUN ANALYSIS"}
           </Button>
         )}
 
-        <motion.button
-          type="button"
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          className="rounded-lg p-2 text-on-surface-variant transition hover:bg-surface-variant/50 hover:text-primary"
-          aria-label="Notifications"
+        <Link
+          href="/settings"
+          className={cn(
+            "rounded-lg p-2 text-on-surface-variant transition hover:bg-surface-variant/50 hover:text-primary",
+            pathname.startsWith("/settings") && "text-primary"
+          )}
+          aria-label="Settings"
+          title="Settings"
         >
-          <Bell size={18} />
-        </motion.button>
-
-        {!showContextButton && (
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.05 }}
-            className="rounded-lg p-2 text-on-surface-variant transition hover:bg-surface-variant/50 hover:text-primary"
-            aria-label="Settings"
-          >
-            <Settings size={18} />
-          </motion.button>
-        )}
-
-        <motion.div
-          whileHover={{ scale: 1.06 }}
-          className="relative flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-primary-container to-secondary-container text-xs font-bold text-on-primary-container shadow-[0_0_20px_rgba(128,131,255,0.35)]"
-        >
-          JD
-          <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-background bg-secondary status-pulse" />
-        </motion.div>
+          <Settings size={18} />
+        </Link>
       </div>
     </header>
   );

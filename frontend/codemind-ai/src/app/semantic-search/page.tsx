@@ -8,29 +8,26 @@ import { useRouter } from "next/navigation";
 
 import AppShell from "@/components/layout/AppShell";
 import FileExplorer from "@/components/layout/FileExplorer";
+import type { ExplorerFile } from "@/lib/fileTree";
+import { readActiveRepo, repoFromEvent, setActiveRepo as makeActive } from "@/lib/repoId";
 import { Button } from "@/components/ui/button";
 import SystemIndicator from "@/components/ui/SystemIndicator";
 import { Card, GlassPanel } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Progress } from "@/components/ui/progress";
-import { searchCode } from "@/lib/api/client";
+import { searchCode, getRepoFile } from "@/lib/api/client";
+import { displayPath, lineLabel, scoreLabel, toSources, type Source } from "@/lib/sources";
 import { cn } from "@/lib/utils/cn";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-type SearchResult = {
-  file_name: string;
-  path: string;
-  score: number;
-  content: string;
-  language: string;
-};
+// /search results have the same shape as Chat's sources (CM-089): path inside the repo,
+// line range, score, whole piece.
+type SearchResult = Source;
 
 type StoredRepo = { name?: string; url?: string };
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const ACTIVE_REPO_KEY = "codemind_active_repo";
 const REPOS_KEY = "codemind_repos";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -47,12 +44,6 @@ function loadStoredRepos(): StoredRepo[] {
   }
 }
 
-function setActiveRepo(repoName: string) {
-  localStorage.setItem(ACTIVE_REPO_KEY, repoName);
-  window.dispatchEvent(
-    new CustomEvent("codemind-active-repo-change", { detail: repoName })
-  );
-}
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
@@ -67,21 +58,39 @@ export default function SemanticSearchPage() {
   const [activeRepo, setActiveRepoState] = useState<string>("");
   const [repos, setRepos] = useState<StoredRepo[]>([]);
   const [repoDropOpen, setRepoDropOpen] = useState(false);
+  const [preview, setPreview] = useState<ExplorerFile | null>(null);
+  const [previewState, setPreviewState] = useState<
+    { status: "loading" } | { status: "error"; message: string } | { status: "ready"; content: string }
+  >({ status: "loading" });
+
+  // The file list has no content (CM-032): fetch the one file the user opened.
+  const openPreview = async (file: ExplorerFile) => {
+    setPreview(file);
+    setPreviewState({ status: "loading" });
+    if (!activeRepo) return;
+    try {
+      const data = await getRepoFile(activeRepo, file.path);
+      setPreviewState({ status: "ready", content: data.content });
+    } catch (err: unknown) {
+      setPreviewState({ status: "error", message: err instanceof Error ? err.message : "Could not load the file." });
+    }
+  };
 
   const router = useRouter();
 
   // ── Sync active repo on mount and on changes ──
   useEffect(() => {
     queueMicrotask(() => {
-      setActiveRepoState(localStorage.getItem(ACTIVE_REPO_KEY) || "");
+      setActiveRepoState(readActiveRepo() ?? "");
       setRepos(loadStoredRepos());
     });
 
     const handleRepoChange = (e: Event) => {
-      const newRepo = (e as CustomEvent<string>).detail;
+      const newRepo = repoFromEvent(e) ?? "";
       setActiveRepoState(newRepo);
       setRepos(loadStoredRepos());
       // Clear results when switching repos
+      setPreview(null);
       setResults([]);
       setSearched(false);
       setQuery("");
@@ -93,10 +102,11 @@ export default function SemanticSearchPage() {
   }, []);
 
   const switchRepo = (repoName: string) => {
-    setActiveRepo(repoName);
-    setActiveRepoState(repoName);
+    makeActive(repoName);
+    setActiveRepoState(readActiveRepo() ?? "");
     setRepoDropOpen(false);
     // Clear previous results
+    setPreview(null);
     setResults([]);
     setSearched(false);
     setQuery("");
@@ -109,9 +119,9 @@ export default function SemanticSearchPage() {
     setError(null);
     setSearched(false);
     try {
-      const repo = localStorage.getItem(ACTIVE_REPO_KEY);
+      const repo = readActiveRepo();
       const data = await searchCode(q.trim(), repo);
-      setResults(data.results ?? []);
+      setResults(toSources(data.results));
       setSearched(true);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Search failed");
@@ -121,8 +131,10 @@ export default function SemanticSearchPage() {
     }
   }, []);
 
+  // Enter follows the Search button's disabled state (CM-089): no search without a repository.
+  const canSearch = !searching && query.trim().length > 0 && Boolean(activeRepo);
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") runSearch(query);
+    if (e.key === "Enter" && canSearch) runSearch(query);
   };
 
   const clearSearch = () => {
@@ -133,92 +145,84 @@ export default function SemanticSearchPage() {
   };
 
   const askAbout = (result: SearchResult) => {
-    const q = `Explain this code from ${result.file_name}:\n\n${result.content.slice(0, 300)}`;
+    const where = [displayPath(result), lineLabel(result) && `lines ${lineLabel(result).slice(1)}`]
+      .filter(Boolean)
+      .join(" ");
+    const q = `Explain ${result.name ? `${result.name} in ` : ""}${where} in ${activeRepo}`;
     localStorage.setItem("codemind_prefill_query", q);
     router.push("/chat");
   };
 
-  const topScore = results.length > 0 ? results[0].score : 0;
+  const askAboutFile = (file: ExplorerFile) => {
+    localStorage.setItem("codemind_prefill_query", `Explain ${file.path} in ${activeRepo}`);
+    router.push("/chat");
+  };
+
+  const topScore = results.length > 0 ? scoreLabel(results[0]) : "";
 
   return (
     <AppShell title="CodeMind AI" showBrand fullBleed>
       <div className="flex min-h-0 flex-1 overflow-hidden">
 
-        {/* ── Left: FileExplorer with repo switcher above it ── */}
+        {/* ── Left: File Explorer (repo switcher in its header) ── */}
         <div className="flex flex-col border-r border-outline-variant/60">
-
-          {/* Repo switcher header */}
-          <div className="flex items-center justify-between border-b border-outline-variant/60 bg-surface-container-low px-3 py-2">
-            <div className="min-w-0">
-              <p className="font-mono text-[10px] uppercase tracking-widest text-on-surface-variant">
-                Explorer
-              </p>
-              <p className="truncate font-mono text-xs text-primary">
-                {activeRepo || "no repo"}
-              </p>
-            </div>
-
-            <div className="relative ml-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setRepoDropOpen((o) => !o)}
-                className="flex items-center gap-1 rounded-lg border border-outline-variant bg-surface-container-highest/80 px-2 py-1 font-mono text-xs text-on-surface-variant transition hover:border-primary/50"
-                title="Switch repository"
-              >
-                <Terminal size={11} className="text-secondary" />
-                <ChevronDown
-                  size={11}
-                  className={repoDropOpen ? "rotate-180 transition" : "transition"}
-                />
-              </button>
-
-              {repoDropOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-[55]"
-                    onClick={() => setRepoDropOpen(false)}
-                  />
-                  <div className="absolute right-0 top-8 z-[60] w-56 overflow-hidden rounded-xl border border-outline-variant bg-surface-container-low shadow-2xl">
-                    <p className="px-3 py-2 font-mono text-[10px] uppercase tracking-widest text-on-surface-variant">
-                      Switch Repository
-                    </p>
-                    {repos.length === 0 ? (
-                      <p className="px-3 pb-3 text-xs text-on-surface-variant">
-                        No repos added yet.
-                      </p>
-                    ) : (
-                      repos.map((repo) => (
-                        <button
-                          key={repo.name}
-                          type="button"
-                          onClick={() => switchRepo(repo.name!)}
-                          className={cn(
-                            "flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition hover:bg-surface-variant",
-                            repo.name === activeRepo
-                              ? "text-primary"
-                              : "text-on-surface"
-                          )}
-                        >
-                          <Terminal size={13} />
-                          <span className="truncate">{repo.name}</span>
-                          {repo.name === activeRepo && (
-                            <span className="ml-auto h-1.5 w-1.5 rounded-full bg-secondary" />
-                          )}
-                        </button>
-                      ))
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Original FileExplorer */}
           <FileExplorer
-            onSelect={(file) => {
-              setQuery(file);
-              runSearch(file);
-            }}
+            onSelect={(file) => openPreview(file)}
+            headerAction={
+                <div className="relative shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setRepoDropOpen((o) => !o)}
+                    className="flex items-center gap-1 rounded-lg border border-outline-variant bg-surface-container-highest/80 px-2 py-1 font-mono text-xs text-on-surface-variant transition hover:border-primary/50"
+                    title="Switch repository"
+                  >
+                    <Terminal size={11} className="text-secondary" />
+                    <ChevronDown
+                      size={11}
+                      className={repoDropOpen ? "rotate-180 transition" : "transition"}
+                    />
+                  </button>
+
+                  {repoDropOpen && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-[55]"
+                        onClick={() => setRepoDropOpen(false)}
+                      />
+                      <div className="absolute right-0 top-8 z-[60] w-56 overflow-hidden rounded-xl border border-outline-variant bg-surface-container-low shadow-2xl">
+                        <p className="px-3 py-2 font-mono text-[10px] uppercase tracking-widest text-on-surface-variant">
+                          Switch Repository
+                        </p>
+                        {repos.length === 0 ? (
+                          <p className="px-3 pb-3 text-xs text-on-surface-variant">
+                            No repos added yet.
+                          </p>
+                        ) : (
+                          repos.map((repo) => (
+                            <button
+                              key={repo.name}
+                              type="button"
+                              onClick={() => switchRepo(repo.name!)}
+                              className={cn(
+                                "flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition hover:bg-surface-variant",
+                                repo.name === activeRepo
+                                  ? "text-primary"
+                                  : "text-on-surface"
+                              )}
+                            >
+                              <Terminal size={13} />
+                              <span className="truncate">{repo.name}</span>
+                              {repo.name === activeRepo && (
+                                <span className="ml-auto h-1.5 w-1.5 rounded-full bg-secondary" />
+                              )}
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+            }
           />
         </div>
 
@@ -249,6 +253,7 @@ export default function SemanticSearchPage() {
                   <button
                     type="button"
                     onClick={clearSearch}
+                    aria-label="Clear search"
                     className="rounded p-1 text-on-surface-variant hover:text-on-surface"
                   >
                     <X size={16} />
@@ -258,7 +263,7 @@ export default function SemanticSearchPage() {
                   variant="primary"
                   size="sm"
                   onClick={() => runSearch(query)}
-                  disabled={searching || !query.trim() || !activeRepo}
+                  disabled={!canSearch}
                 >
                   Search
                 </Button>
@@ -270,6 +275,43 @@ export default function SemanticSearchPage() {
               <p className="font-mono text-xs text-on-surface-variant">
                 ↑ Select a repository from the explorer dropdown to enable search.
               </p>
+            )}
+
+            {/* File preview (File Explorer click) */}
+            {preview && (
+              <Card className="overflow-hidden">
+                <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container-high px-4 py-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="truncate font-mono text-sm font-bold text-on-surface">
+                      {preview.path}
+                    </span>
+                    <span className="shrink-0 rounded bg-surface-variant px-1.5 py-0.5 font-mono text-xs text-on-surface-variant">
+                      {preview.language}
+                    </span>
+                  </div>
+                  <div className="ml-4 flex shrink-0 items-center gap-2">
+                    <Button variant="ghost" size="sm" onClick={() => askAboutFile(preview)}>
+                      <Sparkles size={14} />
+                      Ask AI
+                    </Button>
+                    <button
+                      type="button"
+                      onClick={() => setPreview(null)}
+                      className="rounded p-1 text-on-surface-variant hover:text-on-surface"
+                      aria-label="Close preview"
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+                </div>
+                <pre className="max-h-[28rem] overflow-auto p-4 font-mono text-sm leading-relaxed text-on-surface-variant">
+                  {previewState.status === "loading"
+                    ? "Loading file..."
+                    : previewState.status === "error"
+                      ? previewState.message
+                      : previewState.content || "(empty file)"}
+                </pre>
+              </Card>
             )}
 
             {/* Status row */}
@@ -294,53 +336,35 @@ export default function SemanticSearchPage() {
             {searched && !searching && (
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <p className="font-mono text-sm text-on-surface-variant">
-                  {results.length} RESULTS
-                  {results.length > 0 && ` | TOP SCORE: ${topScore.toFixed(3)}`}
+                  {results.length} {results.length === 1 ? "RESULT" : "RESULTS"}
+                  {topScore && ` | TOP SCORE: ${topScore}`}
                 </p>
-                {results.length > 0 && (
-                  <div className="flex gap-2">
-                    <Button variant="secondary" size="sm">Semantic Match</Button>
-                    <Button variant="secondary" size="sm">Latest Commit</Button>
-                  </div>
-                )}
               </div>
             )}
 
-            {/* File pills */}
+            {/* Jump links to each result (one per piece, so keys stay unique: CM-089) */}
             {results.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {results.map((r) => (
-                  <button
-                    key={r.file_name}
-                    type="button"
+              <nav aria-label="Results" className="flex flex-wrap gap-2">
+                {results.map((r, i) => (
+                  <a
+                    key={`${r.path}:${r.startLine ?? ""}:${i}`}
+                    href={`#search-result-${i}`}
                     className="rounded border border-outline-variant bg-surface-container-high px-3 py-1 font-mono text-sm text-primary transition hover:border-primary"
                   >
-                    {r.file_name}{" "}
-                    <span className="text-on-surface-variant">
-                      {r.score.toFixed(2)}
-                    </span>
-                  </button>
+                    {displayPath(r).split("/").pop()}
+                    {lineLabel(r) && <span className="text-on-surface-variant"> {lineLabel(r)}</span>}{" "}
+                    <span className="text-on-surface-variant">{scoreLabel(r)}</span>
+                  </a>
                 ))}
-              </div>
-            )}
-
-            {/* Score bar */}
-            {results.length > 0 && (
-              <div className="flex items-center gap-3">
-                <span className="whitespace-nowrap font-mono text-xs text-on-surface-variant">
-                  SEMANTIC SCORE
-                </span>
-                <Progress value={Math.round(topScore * 100)} className="flex-1" />
-                <span className="font-mono text-xs text-primary">
-                  {(topScore * 100).toFixed(0)}%
-                </span>
-              </div>
+              </nav>
             )}
 
             {/* Result cards */}
             {results.map((hit, i) => (
               <motion.div
-                key={`${hit.file_name}-${i}`}
+                key={`${hit.path}:${hit.startLine ?? ""}:${i}`}
+                id={`search-result-${i}`}
+                className="scroll-mt-4"
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: i * 0.06 }}
@@ -348,21 +372,23 @@ export default function SemanticSearchPage() {
                 <Card className="overflow-hidden transition hover:border-primary/40">
                   <div className="flex items-center justify-between border-b border-outline-variant bg-surface-container-high px-4 py-2">
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="truncate font-mono font-bold text-on-surface">
-                        {hit.file_name}
+                      <span className="truncate font-mono font-bold text-on-surface" title={displayPath(hit)}>
+                        {displayPath(hit)}
                       </span>
-                      {hit.path && (
-                        <span className="truncate font-mono text-xs text-on-surface-variant">
-                          {hit.path}
+                      {(lineLabel(hit) || hit.name) && (
+                        <span className="shrink-0 font-mono text-xs text-on-surface-variant">
+                          {[lineLabel(hit), hit.name].filter(Boolean).join(" · ")}
                         </span>
                       )}
-                      <span className="shrink-0 rounded bg-surface-variant px-1.5 py-0.5 font-mono text-xs text-on-surface-variant">
-                        {hit.language}
-                      </span>
+                      {hit.language && (
+                        <span className="shrink-0 rounded bg-surface-variant px-1.5 py-0.5 font-mono text-xs text-on-surface-variant">
+                          {hit.language}
+                        </span>
+                      )}
                     </div>
                     <div className="ml-4 flex shrink-0 items-center gap-3">
-                      <span className="font-mono text-xs text-primary">
-                        {hit.score.toFixed(3)}
+                      <span className="font-mono text-xs text-primary" title="Similarity score from Qdrant (cosine)">
+                        {scoreLabel(hit)}
                       </span>
                       <Button
                         variant="ghost"
@@ -374,8 +400,9 @@ export default function SemanticSearchPage() {
                       </Button>
                     </div>
                   </div>
-                  <pre className="max-h-48 overflow-x-auto p-4 font-mono text-sm leading-relaxed text-on-surface-variant">
-                    {hit.content}
+                  {/* The whole piece (at most CHUNK_MAX_CHARS); scrolls instead of being cut. */}
+                  <pre className="max-h-72 overflow-auto p-4 font-mono text-sm leading-relaxed text-on-surface-variant">
+                    {hit.code}
                   </pre>
                 </Card>
               </motion.div>
@@ -422,13 +449,15 @@ export default function SemanticSearchPage() {
           </p>
           <div className="mt-4 space-y-3">
             {results.slice(0, 3).map((r, i) => (
-              <Card key={i} className="flex items-start gap-3 p-3">
+              <Card key={`${r.path}:${r.startLine ?? ""}:${i}`} className="flex items-start gap-3 p-3">
                 <span className="font-mono text-lg text-primary">▣</span>
-                <div>
-                  <p className="truncate font-mono text-sm font-bold text-on-surface">
-                    {r.file_name}
+                <div className="min-w-0">
+                  <p className="truncate font-mono text-sm font-bold text-on-surface" title={displayPath(r)}>
+                    {r.name || displayPath(r).split("/").pop()}
                   </p>
-                  <p className="text-xs text-on-surface-variant">{r.language}</p>
+                  <p className="truncate text-xs text-on-surface-variant">
+                    {[displayPath(r), lineLabel(r)].filter(Boolean).join(" ")}
+                  </p>
                 </div>
               </Card>
             ))}
@@ -448,7 +477,7 @@ export default function SemanticSearchPage() {
             </div>
             <p className="text-sm leading-relaxed text-on-surface-variant">
               {results.length > 0
-                ? `Found ${results.length} semantic matches. Top match score: ${topScore.toFixed(3)}. Click "Ask AI" on any result for a detailed explanation.`
+                ? `Found ${results.length} semantic ${results.length === 1 ? "match" : "matches"}. Top match score: ${topScore}. Click "Ask AI" on any result for a detailed explanation.`
                 : "Search your codebase to get AI-powered insights about the results."}
             </p>
           </GlassPanel>

@@ -1,19 +1,21 @@
 services:
   qdrant:
-    image: qdrant/qdrant
+    image: qdrant/qdrant:v1.20.3  # same major/minor as qdrant-client 1.20.x (CM-018)
     ports:
-      - "6333:6333"
+      - "127.0.0.1:6333:6333"
     volumes:
       - qdrant_data:/qdrant/storage
 
   backend:
     build: ./backend
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
       - QDRANT_HOST=qdrant
       - QDRANT_PORT=6333
-      - OLLAMA_HOST=http://host.docker.internal:11434
+      # From the host environment or a .env file next to this file; never write the key
+      # here. Unset: the backend starts and /health reports it (CM-038, CM-037).
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
     depends_on:
       - qdrant
     volumes:
@@ -22,7 +24,7 @@ services:
   frontend:
     build: ./frontend/codemind-ai
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       - NEXT_PUBLIC_API_URL=http://localhost:8000
     depends_on:
@@ -30,4 +32,3 @@ services:
 
 volumes:
   qdrant_data:
-  ollama_data:

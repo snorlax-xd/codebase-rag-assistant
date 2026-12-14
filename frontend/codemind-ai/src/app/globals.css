@@ -265,26 +265,6 @@ h3,
   }
 }
 
-.shimmer-line {
-  background: linear-gradient(
-    90deg,
-    var(--surface-variant) 0%,
-    color-mix(in srgb, var(--secondary) 30%, var(--surface-variant)) 50%,
-    var(--surface-variant) 100%
-  );
-  background-size: 200% 100%;
-  animation: shimmer 2.4s ease-in-out infinite;
-}
-
-@keyframes shimmer {
-  0% {
-    background-position: 100% 0;
-  }
-  100% {
-    background-position: -100% 0;
-  }
-}
-
 .nav-active-glow {
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--secondary) 35%, transparent),
@@ -342,8 +322,7 @@ input[type="range"] {
 
 @media (prefers-reduced-motion: reduce) {
   .status-pulse,
-  .node-pulse,
-  .shimmer-line {
+  .node-pulse {
     animation: none;
   }
 }

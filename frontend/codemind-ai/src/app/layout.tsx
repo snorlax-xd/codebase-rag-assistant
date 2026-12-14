@@ -30,7 +30,8 @@ const ibmPlexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "CodeMind AI — Code Intelligence Platform",
+  // Each route sets its own title (CM-099); "%s" is that title.
+  title: { template: "%s · CodeMind AI", default: "CodeMind AI" },
   description:
     "Futuristic AI-native developer OS for codebase intelligence, architecture visualization, and semantic search.",
 };

@@ -1,0 +1,18 @@
+== every backend route once, 2026-12-14, local stack with a dummy Gemini key (run approved by the user)
+== before the CM-102 fix (5fc7d13); first 110 characters of each body
+GET    /                                                              200  {"message":"Codebase RAG Backend Running"}
+GET    /health                                                        200  {"status":"ok","problems":[],"qdrant":{"reachable":true,"collection_exists":true},"gemini":{"key_configured":t
+GET    /config                                                        200  {"gemini_key_configured":true,"settings":[{"group":"Models","label":"Chat model","env":"GEMINI_GENERATION_MODE
+GET    /collection-info                                               200  {"exists":true,"points_count":0,"indexed_vectors_count":0,"status":"green"}
+GET    /repo-files?repo_name=codebase-rag-assistant                   200  {"repository":"codebase-rag-assistant","total_files":58,"files":[{"file_name":"docker-compose.yml","language":
+GET    /repo-file?repo_name=codebase-rag-assistant&path=backend/app/main.py 200  {"path":"backend/app/main.py","language":"Python","size":551,"content":"from fastapi import FastAPI\nfrom app.
+GET    /index-status?repo_name=codebase-rag-assistant                 200  {"repo":"codebase-rag-assistant","state":"unknown"}
+POST   /index-repo?repo_name=no_such_repo                             404  {"detail":"Repository is not cloned on the backend. Add or re-index it first."}
+POST   /clone-repo?repo_url=https://gitlab.com/a/b                    400  {"detail":"Only https://github.com/<owner>/<repo> URLs are supported."}
+GET    /search?query=x                                                400  {"detail":"Choose a repository (repo_name) or set all_repos=true to search every indexed repository."}
+GET    /ask?query=x                                                   400  {"detail":"Choose a repository (repo_name) or set all_repos=true to search every indexed repository."}
+GET    /search?query=x&repo_name=no_such_repo                         502  {"detail":"Gemini API key rejected. Check GOOGLE_API_KEY and restart the backend."}
+DELETE /delete-collection                                             403  {"detail":"Admin token required."}
+GET    /docs                                                          404  {"detail":"Not Found"}
+== finding: the 502 above is CM-102 (Gemini called before the repository was checked); fixed in 5fc7d13,
+== where /search and /ask now answer 404 "not cloned" without an embedding call (test_21).
