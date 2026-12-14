@@ -1,16 +1,26 @@
 // Chat history in localStorage (CM-041, decision D4).
-// Stored: questions, answers (capped) and, per retrieved source, its path, score label and
-// language. Never stored: the retrieved code itself. Sessions saved by older versions are
-// stripped the first time they are read. "Clear all" on the History page removes everything.
+// Stored: questions, answers (capped) and, per retrieved source, its path, line range, score,
+// language and piece name. Never stored: the retrieved code itself. Sessions saved by older
+// versions (codeBlocks) are converted and stripped the first time they are read.
+// "Clear all" on the History page removes everything.
+import type { Source } from "./sources.ts";
 
 export const MAX_SESSIONS = 30;
 export const MAX_MESSAGES = 40;
 export const MAX_ANSWER_CHARS = 8000;
 export const MAX_QUESTION_CHARS = 2000;
 export const MAX_TOTAL_CHARS = 1_000_000;
+export const MAX_SOURCES = 20;
 
-export type StoredBlock = { filename: string; badge?: string; dep?: string; language: string; code: string };
-export type StoredMessage = { role: "user" | "ai"; text: string; codeBlocks?: StoredBlock[]; error?: boolean };
+/** Format written before Section C (read only, converted to `sources`). */
+export type LegacyBlock = { filename?: string; badge?: string; dep?: string; language?: string; code?: string };
+export type StoredMessage = {
+  role: "user" | "ai";
+  text: string;
+  sources?: Source[];
+  codeBlocks?: LegacyBlock[];
+  error?: boolean;
+};
 export type StoredSession = {
   id: string;
   title: string;
@@ -26,21 +36,37 @@ function clip(text: unknown, max: number): string {
   return s.length > max ? `${s.slice(0, max)}…` : s;
 }
 
+function fromLegacy(b: LegacyBlock): Source {
+  const score = Number.parseFloat(String(b?.dep ?? "").replace("Score: ", ""));
+  return {
+    path: typeof b?.filename === "string" ? b.filename : "",
+    language: typeof b?.language === "string" ? b.language : "",
+    ...(Number.isFinite(score) && score > 0 ? { score } : {}),
+    code: "",
+  };
+}
+
 function stripMessage(m: StoredMessage): StoredMessage {
   const out: StoredMessage = {
     role: m.role === "ai" ? "ai" : "user",
     text: clip(m.text, m.role === "ai" ? MAX_ANSWER_CHARS : MAX_QUESTION_CHARS),
   };
   if (m.error) out.error = true;
-  if (Array.isArray(m.codeBlocks) && m.codeBlocks.length) {
+  const sources: Source[] = Array.isArray(m.sources)
+    ? m.sources
+    : Array.isArray(m.codeBlocks)
+      ? m.codeBlocks.map(fromLegacy)
+      : [];
+  if (sources.length) {
     // Source references only: the code is left out on purpose (it can contain secrets).
-    out.codeBlocks = m.codeBlocks.map((b) => ({
-      filename: clip(b?.filename, 300),
-      ...(b?.badge ? { badge: clip(b.badge, 40) } : {}),
-      ...(b?.dep ? { dep: clip(b.dep, 40) } : {}),
-      language: clip(b?.language, 40),
-      code: "",
-    }));
+    out.sources = sources.slice(0, MAX_SOURCES).map((src) => {
+      const kept: Source = { path: clip(src?.path, 300), language: clip(src?.language, 40), code: "" };
+      if (typeof src?.score === "number" && Number.isFinite(src.score)) kept.score = src.score;
+      if (Number.isInteger(src?.startLine)) kept.startLine = src.startLine;
+      if (Number.isInteger(src?.endLine)) kept.endLine = src.endLine;
+      if (src?.name) kept.name = clip(src.name, 120);
+      return kept;
+    });
   }
   return out;
 }

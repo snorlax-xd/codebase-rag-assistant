@@ -16,13 +16,21 @@ const session = (id, extra = {}) => ({
   ...extra,
 });
 
-test("retrieved code is never stored; source references are", () => {
+test("retrieved code is never stored; old codeBlocks become source references", () => {
   const [s] = capHistory([session("a")]);
   const stored = JSON.stringify(s);
   assert.equal(stored.includes("SECRET_CODE"), false);
-  assert.deepEqual(s.messages[1].codeBlocks[0], {
-    filename: "src/f1.py", badge: "Retrieved", dep: "Score: 0.912", language: "python", code: "",
-  });
+  assert.equal(stored.includes("codeBlocks"), false);
+  assert.deepEqual(s.messages[1].sources[0], { path: "src/f1.py", language: "python", score: 0.912, code: "" });
+});
+
+test("sources keep path, line range, score, language and name, never code", () => {
+  const src = { path: "src/app.py", language: "Python", score: 0.8123, startLine: 40, endLine: 75,
+    name: "App.run", code: "SECRET_CODE = 1" };
+  const [s] = capHistory([session("n", { messages: [{ role: "user", text: "q" },
+    { role: "ai", text: "a", sources: [src] }] })]);
+  assert.deepEqual(s.messages[1].sources[0], { ...src, code: "" });
+  assert.equal(JSON.stringify(s).includes("SECRET_CODE"), false);
 });
 
 test("answers are capped", () => {

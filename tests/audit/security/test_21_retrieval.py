@@ -65,3 +65,32 @@ def test_context_builder_skips_an_oversized_chunk_instead_of_stopping(monkeypatc
               {"path": "b.py", "content": "B" * 40}]
     prompt = llm_service.build_prompt("q", chunks)
     assert "A" * 40 in prompt and "B" * 40 in prompt and "H" * 500 not in prompt
+
+
+def test_sources_carry_relative_path_line_range_and_full_content():
+    """CM-026 (UI part), CM-089: /ask and /search return the same shape, with the path
+    inside the repository, the piece's line range and the whole piece (no 1000-char cut)."""
+    from app.services.repo_service import format_source
+
+    payload = {"path": "repositories\\owner__repo\\src\\app.py", "repo_name": "owner__repo",
+               "file_name": "app.py", "language": "Python", "content": "x" * 1800,
+               "parsed": {"type": "method", "name": "App.run", "start_line": 40, "end_line": 75}}
+    source = format_source(payload, 0.81)
+    evidence("cm026-source", **{k: v for k, v in source.items() if k != "content"})
+    assert source["relative_path"] == "src/app.py" and source["path"] == "repositories/owner__repo/src/app.py"
+    assert (source["start_line"], source["end_line"]) == (40, 75)
+    assert (source["chunk_type"], source["chunk_name"]) == ("method", "App.run")
+    assert len(source["content"]) == 1800 and source["score"] == 0.81
+
+
+def test_search_endpoint_returns_whole_pieces(client, qdrant_returns, monkeypatch):
+    from app.services import repo_service
+
+    monkeypatch.setattr(repo_service, "generate_embedding", lambda *a, **k: [0.0])
+    qdrant_returns([SimpleNamespace(score=0.7, payload={
+        "path": "repositories/r/a.py", "repo_name": "r", "file_name": "a.py", "language": "Python",
+        "content": "y" * 1500, "parsed": {"start_line": 1, "end_line": 30}})])
+    response = client.get("/search", params={"query": "q", "repo_name": "r"})
+    assert response.status_code == 200, response.text
+    hit = response.json()["results"][0]
+    assert len(hit["content"]) == 1500 and hit["relative_path"] == "a.py" and hit["end_line"] == 30

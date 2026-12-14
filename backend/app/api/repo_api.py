@@ -12,6 +12,7 @@ from app.services.repo_service import (
     clone_repository,
     refresh_clone,
     index_repository,
+    format_source,
     search_repository,
     executor
 )
@@ -239,14 +240,7 @@ def _ask_sync(query: str, repo_name: str | None = None, deadline_seconds: float 
             "end_line": parsed.get("end_line", 0),
             "content": content,
         })
-        formatted_results.append({
-            "score": result.score,
-            "file_name": payload.get("file_name"),
-            "language": payload.get("language"),
-            "repo_name": payload.get("repo_name"),
-            "path": payload.get("path"),
-            "content": content
-        })
+        formatted_results.append(format_source(payload, result.score))
 
     remaining = budget - (time.monotonic() - started)
     if remaining <= 0:

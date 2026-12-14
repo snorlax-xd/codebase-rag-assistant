@@ -280,25 +280,33 @@ def index_repository(repo_path: str, on_progress=None):
     }
 
 
+def format_source(payload: dict, score: float) -> dict:
+    """One retrieved piece as /ask and /search return it (CM-026, CM-089).
+
+    `relative_path` is the file's path inside its repository with "/" separators;
+    `start_line`/`end_line` are the piece's own range (CM-033). The content is the whole
+    piece: pieces are at most CHUNK_MAX_CHARS, so nothing is cut here.
+    """
+    parsed = payload.get("parsed") or {}
+    repo = str(payload.get("repo_name") or "")
+    path = str(payload.get("path") or "").replace("\\", "/")
+    prefix = f"repositories/{repo}/"
+    return {
+        "score": score,
+        "file_name": payload.get("file_name"),
+        "language": payload.get("language"),
+        "repo_name": repo,
+        "path": path,
+        "relative_path": path[len(prefix):] if repo and path.startswith(prefix) else path,
+        "start_line": parsed.get("start_line"),
+        "end_line": parsed.get("end_line"),
+        "chunk_type": parsed.get("type"),
+        "chunk_name": parsed.get("name"),
+        "content": payload.get("content", ""),
+    }
+
+
 def search_repository(query, repo_name=None):
-
     query_embedding = generate_embedding(query)
-
     results = search_similar_chunks(query_embedding, repo_name=repo_name)
-
-    formatted_results = []
-
-    for result in results:
-
-        payload = result.payload or {}
-
-        formatted_results.append({
-            "score": result.score,
-            "file_name": payload.get("file_name"),
-            "language": payload.get("language"),
-            "repo_name": payload.get("repo_name"),
-            "path": payload.get("path"),
-            "content": payload.get("content", "")[:1000]
-        })
-
-    return formatted_results
+    return [format_source(result.payload or {}, result.score) for result in results]

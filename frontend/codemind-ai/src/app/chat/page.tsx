@@ -1,11 +1,8 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import {
-  ChevronDown,
-  ChevronRight,
-  Paperclip,
   Send,
   Sparkles,
   Plus,
@@ -14,17 +11,21 @@ import {
   FileCode,
   AlertCircle,
   RefreshCw,
+  User,
 } from "lucide-react";
 
 import CodeEditor from "@/components/features/CodeEditor";
 import AppShell from "@/components/layout/AppShell";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import SystemIndicator from "@/components/ui/SystemIndicator";
 import { Card, GlassPanel } from "@/components/ui/card";
 import { askQuestion, listRepoFiles, type ScannedFile } from "@/lib/api/client";
 import { summarizeRepoFiles } from "@/lib/repoSummary";
 import { capHistory, parseHistory } from "@/lib/chatHistory";
+import { readPreferences } from "@/lib/preferences";
+import { modelNames, summarizeHealth } from "@/lib/health";
+import { displayPath, lineLabel, monacoLanguage, scoreLabel, toSources, type Source } from "@/lib/sources";
+import { useHealth } from "@/lib/useHealth";
 import {
   announce,
   checkRepoId,
@@ -36,18 +37,11 @@ import {
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-type CodeBlock = {
-  filename: string;
-  badge?: string;
-  dep?: string;
-  language: string;
-  code: string;
-};
-
 type Message = {
   role: "user" | "ai";
   text: string;
-  codeBlocks?: CodeBlock[];
+  /** Every source /ask returned, best first (CM-026); `code` is "" once saved to History. */
+  sources?: Source[];
   /** The request failed; text is the error message (CM-092). */
   error?: boolean;
 };
@@ -59,6 +53,7 @@ const SESSION_KEY = "codemind_current_session_id";
 // The backend gives up after ASK_DEADLINE_SECONDS (40 s) and answers 504; the UI waits a
 // little longer so that the backend, not the browser, ends a slow request (CM-028).
 const ASK_TIMEOUT_MS = 45000;
+const CONTEXT_PANEL_KEY = "codemind_chat_context_panel";
 
 // ── Session helpers ───────────────────────────────────────────────────────────
 
@@ -74,6 +69,8 @@ type ChatSession = {
 
 function saveSession(sessionId: string, messages: Message[], repoName: string) {
   if (!sessionId) return;
+  // Chat history can be switched off in Settings (decision D3).
+  if (!readPreferences().chatHistory) return;
   try {
     const userMessages = messages.filter((m) => m.role === "user");
     // Failed replies alone do not make a History session (CM-092).
@@ -119,7 +116,7 @@ function UserMessage({ text }: { text: string }) {
   return (
     <div className="flex items-start gap-3">
       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-outline-variant bg-surface-container-highest">
-        <span className="text-xs text-on-surface-variant">U</span>
+        <User size={14} className="text-on-surface-variant" aria-label="You" />
       </div>
       <p className="pt-1 text-sm text-on-surface">{text}</p>
     </div>
@@ -149,18 +146,54 @@ function LoadingMessage() {
   );
 }
 
+function SourceList({
+  sources,
+  active,
+  onSelect,
+}: {
+  sources: Source[];
+  active: number;
+  onSelect: (index: number) => void;
+}) {
+  return (
+    <ol className="divide-y divide-outline-variant/60" aria-label="Retrieved sources">
+      {sources.map((src, i) => (
+        <li key={`${src.path}:${src.startLine ?? ""}:${i}`}>
+          <button
+            type="button"
+            onClick={() => onSelect(i)}
+            aria-current={active === i}
+            className={`flex w-full items-center gap-3 px-3 py-2 text-left font-mono text-xs transition hover:bg-surface-variant/60 ${
+              active === i ? "bg-surface-container-highest text-primary" : "text-on-surface"
+            }`}
+          >
+            <span className="w-5 shrink-0 text-on-surface-variant">{i + 1}.</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate" title={displayPath(src)}>
+                {displayPath(src)}
+              </span>
+              {(lineLabel(src) || src.name) && (
+                <span className="block truncate text-[10px] text-on-surface-variant">
+                  {[lineLabel(src), src.name].filter(Boolean).join(" · ")}
+                </span>
+              )}
+            </span>
+            {scoreLabel(src) && (
+              <span className="shrink-0 text-secondary" title="Similarity score from Qdrant (cosine)">
+                {scoreLabel(src)}
+              </span>
+            )}
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function AiMessage({ message }: { message: Message }) {
-  const [reasoningOpen, setReasoningOpen] = useState(true);
-  const [activeTab, setActiveTab] = useState(0);
-
-  const hasRealChunks = (message.codeBlocks?.length ?? 0) > 0;
-
-  const chunks = hasRealChunks
-    ? message.codeBlocks!.map((b) => ({
-        file: b.filename,
-        score: parseFloat(b.dep?.replace("Score: ", "") || "0"),
-      }))
-    : [];
+  const [activeIndex, setActiveIndex] = useState(0);
+  const sources = message.sources ?? [];
+  const active = sources[activeIndex];
 
   return (
     <div className="space-y-4">
@@ -169,141 +202,34 @@ function AiMessage({ message }: { message: Message }) {
           <Sparkles size={14} className="text-primary" />
         </div>
 
-        <div className="flex-1 space-y-4">
-          <GlassPanel className="border border-outline-variant/80 bg-surface-container-low/80">
-            <button
-              type="button"
-              onClick={() => setReasoningOpen((o) => !o)}
-              className="flex w-full items-center justify-between text-left"
-            >
-              <span className="flex items-center gap-2 text-sm font-bold text-secondary">
-                <Sparkles size={14} className="animate-pulse" />
-                AI Reasoning: Analyzing context & logic
-              </span>
-              <ChevronDown
-                size={16}
-                className={`text-on-surface-variant transition-transform ${
-                  reasoningOpen ? "rotate-180" : ""
-                }`}
-              />
-            </button>
-
-            <AnimatePresence>
-              {reasoningOpen && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: "auto" }}
-                  exit={{ opacity: 0, height: 0 }}
-                  className="overflow-hidden"
-                >
-                  <div className="mt-4 space-y-3 border-t border-outline-variant pt-4">
-                    <div className="flex items-center gap-2 text-sm">
-                      <span className="h-2 w-2 rounded-full bg-secondary status-pulse" />
-                      <span className="font-bold text-secondary">
-                        ACTIVE ANALYSIS
-                      </span>
-                    </div>
-                    <ul className="space-y-2 text-sm">
-                      {[
-                        "Semantic search across indexed chunks",
-                        "Retrieved top matching code segments",
-                        "Generated contextual answer",
-                      ].map((step, i) => (
-                        <li key={i} className="flex items-center gap-2">
-                          <ChevronRight size={14} className="text-secondary" />
-                          <span className="text-on-surface">{step}</span>
-                        </li>
-                      ))}
-                    </ul>
-
-                    {chunks.length > 0 && (
-                      <div className="mt-4 space-y-2 border-t border-outline-variant pt-4">
-                        <p className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
-                          Contextual Chunk Ranking
-                        </p>
-                        {chunks.slice(0, 3).map((c, i) => (
-                          <div key={i} className="space-y-1">
-                            <div className="flex justify-between font-mono text-xs">
-                              <span className="max-w-[200px] truncate text-on-surface">
-                                {c.file}
-                              </span>
-                              <span className="text-primary">
-                                {c.score > 0 ? c.score.toFixed(3) : "—"}
-                              </span>
-                            </div>
-                            <div className="h-1 overflow-hidden rounded-full bg-surface-variant">
-                              <motion.div
-                                initial={{ width: 0 }}
-                                animate={{
-                                  width:
-                                    c.score > 0
-                                      ? `${c.score * 100}%`
-                                      : `${90 - i * 15}%`,
-                                }}
-                                transition={{
-                                  duration: 0.8,
-                                  ease: [0.22, 1, 0.36, 1],
-                                }}
-                                className="h-full bg-gradient-to-r from-secondary-container to-secondary"
-                              />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </GlassPanel>
-
+        <div className="min-w-0 flex-1 space-y-4">
           <p className="whitespace-pre-wrap text-sm leading-relaxed text-on-surface">
             {message.text}
           </p>
 
-          {message.codeBlocks && message.codeBlocks.length > 0 && (
+          {sources.length > 0 ? (
             <Card className="overflow-hidden">
-              <div className="flex items-center gap-1 overflow-x-auto border-b border-outline-variant bg-surface-container-high px-3 py-2">
-                {message.codeBlocks.map((block, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => setActiveTab(i)}
-                    className={`flex items-center gap-2 whitespace-nowrap rounded px-3 py-1.5 text-xs font-mono transition ${
-                      activeTab === i
-                        ? "bg-surface-container-highest text-primary"
-                        : "text-on-surface-variant hover:text-on-surface"
-                    }`}
-                  >
-                    <span className="text-on-surface-variant">▣</span>
-                    {block.filename}
-                    {block.badge && (
-                      <Badge variant="muted">{block.badge}</Badge>
-                    )}
-                    {block.dep && (
-                      <span className="text-[10px] text-on-surface-variant">
-                        {block.dep}
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-              {message.codeBlocks[activeTab]?.code ? (
-                <div className="h-64">
+              <p className="border-b border-outline-variant bg-surface-container-high px-3 py-2 font-mono text-[10px] uppercase tracking-widest text-on-surface-variant">
+                Retrieved sources ({sources.length})
+              </p>
+              <SourceList sources={sources} active={activeIndex} onSelect={setActiveIndex} />
+              {active?.code ? (
+                <div className="h-64 border-t border-outline-variant">
                   <CodeEditor
-                    value={message.codeBlocks[activeTab]?.code ?? ""}
-                    language={
-                      message.codeBlocks[activeTab]?.language ?? "python"
-                    }
-                    path={message.codeBlocks[activeTab]?.filename ?? "file"}
+                    value={active.code}
+                    language={monacoLanguage(active.language)}
+                    path={`${active.path || "source"}#${activeIndex}`}
+                    firstLine={active.startLine ?? 1}
                   />
                 </div>
               ) : (
-                <p className="p-4 text-sm text-on-surface-variant">
+                <p className="border-t border-outline-variant p-4 text-sm text-on-surface-variant">
                   Retrieved code is not kept in your history. Ask again to see it.
                 </p>
               )}
             </Card>
+          ) : (
+            <p className="text-xs text-on-surface-variant">No sources were returned for this answer.</p>
           )}
         </div>
       </div>
@@ -349,6 +275,10 @@ export default function ChatPage() {
   const [repoFiles, setRepoFiles] = useState<ScannedFile[]>([]);
   const [repoLoading, setRepoLoading] = useState(false);
   const [repoError, setRepoError] = useState<string | null>(null);
+  const [contextOpen, setContextOpen] = useState(true);
+  const healthState = useHealth();
+  const health = summarizeHealth(healthState);
+  const models = modelNames(healthState);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<boolean>(false);
@@ -374,6 +304,7 @@ export default function ChatPage() {
     abortRef.current = false;
 
     const init = () => {
+      setContextOpen(localStorage.getItem(CONTEXT_PANEL_KEY) !== "closed");
       const storedRepo = readActiveRepo() ?? "";
       setActiveRepo(storedRepo);
       if (storedRepo) loadRepoData(storedRepo);
@@ -459,6 +390,13 @@ export default function ChatPage() {
     return () => window.removeEventListener("codemind-prefill", onPrefill);
   }, []);
 
+  const toggleContext = useCallback(() => {
+    setContextOpen((open) => {
+      localStorage.setItem(CONTEXT_PANEL_KEY, open ? "closed" : "open");
+      return !open;
+    });
+  }, []);
+
   const startNewChat = useCallback(() => {
     setMessages([]);
     setInput("");
@@ -483,30 +421,14 @@ export default function ChatPage() {
 
       if (abortRef.current) return;
 
-      const codeBlocks: CodeBlock[] = (data.sources ?? [])
-        .filter((s: { content?: string }) => s.content)
-        .slice(0, 3)
-        .map(
-          (s: {
-            file_name?: string;
-            score?: number;
-            language?: string;
-            content: string;
-          }) => ({
-            filename: s.file_name ?? "result.py",
-            badge: "Retrieved",
-            dep: `Score: ${s.score?.toFixed(3) ?? "0.000"}`,
-            language: s.language?.toLowerCase() ?? "python",
-            code: s.content,
-          })
-        );
+      const sources = toSources(data.sources);
 
       setMessages((prev) => [
         ...prev,
         {
           role: "ai",
           text: data.answer ?? "No answer returned.",
-          codeBlocks,
+          sources,
         },
       ]);
     } catch (err: unknown) {
@@ -549,6 +471,8 @@ export default function ChatPage() {
     ask(question);
   };
 
+  const lastSources = messages.filter((m) => m.role === "ai" && m.sources?.length).at(-1)?.sources ?? [];
+
   // ── Derive sidebar data from real scan (ranked by file count) ──
   const summary = summarizeRepoFiles(repoFiles);
   const techStack = summary.languages.slice(0, 8);
@@ -565,7 +489,14 @@ export default function ChatPage() {
     : "Select or add a repository to generate a summary.";
 
   return (
-    <AppShell title="Code Intelligence Chat" showRepoPills showContextButton fullBleed>
+    <AppShell
+      title="Code Intelligence Chat"
+      showRepoPills
+      showContextButton
+      contextOpen={contextOpen}
+      onToggleContext={toggleContext}
+      fullBleed
+    >
       <div className="flex min-h-0 flex-1 overflow-hidden">
 
         {/* ── Main chat column ── */}
@@ -629,21 +560,24 @@ export default function ChatPage() {
             <div className="mx-auto max-w-3xl">
               <div className="mb-2 flex flex-wrap items-center gap-4 font-mono text-xs text-on-surface-variant">
                 <SystemIndicator
-                  label={isLoading ? "Generating answer..." : "Ready"}
+                  label={isLoading ? "Generating answer..." : health.label}
+                  variant={isLoading ? "primary" : health.variant}
                   className="mr-2"
                 />
-                <span className="flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-secondary" />
-                  GEMINI-1.5-FLASH
-                </span>
-                <span>GEMINI-EMBEDDING-001</span>
-                <span>QDRANT RAG</span>
-                <button
-                  type="button"
-                  className="rounded border border-outline-variant px-2 py-0.5 text-[10px] uppercase tracking-widest text-on-surface-variant transition hover:border-primary hover:text-primary"
-                >
-                  TRACE
-                </button>
+                {!isLoading && health.variant === "tertiary" && (
+                  <span className="text-tertiary" role="status">
+                    {health.detail}
+                  </span>
+                )}
+                {models.generation && (
+                  <span className="flex items-center gap-1.5" title="Generation model reported by /health">
+                    <span className="h-1.5 w-1.5 rounded-full bg-secondary" />
+                    {models.generation}
+                  </span>
+                )}
+                {models.embedding && (
+                  <span title="Embedding model reported by /health">{models.embedding}</span>
+                )}
                 {messages.length > 0 && (
                   <button
                     type="button"
@@ -677,12 +611,6 @@ export default function ChatPage() {
                   disabled={isLoading}
                   className="flex-1 resize-none bg-transparent text-sm text-on-surface outline-none placeholder:text-on-surface-variant disabled:opacity-50"
                 />
-                <button
-                  type="button"
-                  className="p-2 text-on-surface-variant transition hover:text-primary"
-                >
-                  <Paperclip size={18} />
-                </button>
                 <Button
                   variant="primary"
                   size="icon"
@@ -698,7 +626,8 @@ export default function ChatPage() {
         </section>
 
         {/* ── Right sidebar — real repo data ── */}
-        <aside className="hidden w-80 shrink-0 flex-col border-l border-outline-variant/60 bg-surface-container-low/80 backdrop-blur-xl xl:flex">
+        {contextOpen && (
+        <aside id="chat-context-panel" className="hidden w-80 shrink-0 flex-col border-l border-outline-variant/60 bg-surface-container-low/80 backdrop-blur-xl xl:flex">
           <div className="border-b border-outline-variant p-4">
             <p className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
               Repository Context
@@ -735,7 +664,7 @@ export default function ChatPage() {
                   </div>
                   <div className="rounded bg-surface-container-high p-2 text-center">
                     <p className="font-mono text-lg font-bold text-secondary">
-                      {topDirs.length}
+                      {summary.topDirs.length}
                     </p>
                     <p className="font-mono text-[10px] text-on-surface-variant">
                       DIRS
@@ -800,37 +729,28 @@ export default function ChatPage() {
               </Card>
             )}
 
-            {/* Retrieved files from last AI response */}
-            {messages.some((m) => m.role === "ai" && m.codeBlocks?.length) && (
+            {/* Sources of the last answer */}
+            {lastSources.length > 0 && (
               <Card className="p-3">
                 <p className="mb-2 font-mono text-xs uppercase tracking-widest text-on-surface-variant">
-                  Last Retrieved Files
+                  Last answer&apos;s sources
                 </p>
                 <ul className="space-y-1.5 font-mono text-xs">
-                  {messages
-                    .filter((m) => m.role === "ai" && m.codeBlocks?.length)
-                    .at(-1)
-                    ?.codeBlocks?.map((b, i) => (
-                      <li
-                        key={i}
-                        className={
-                          i === 0
-                            ? "text-primary"
-                            : "pl-2 text-on-surface-variant"
-                        }
-                      >
-                        {i > 0 ? "→ " : ""}
-                        {b.filename}
-                        <span className="ml-2 text-[10px] text-secondary">
-                          {b.dep}
-                        </span>
-                      </li>
-                    ))}
+                  {lastSources.map((src, i) => (
+                    <li key={`${src.path}:${src.startLine ?? ""}:${i}`} className="flex gap-2 text-on-surface-variant">
+                      <span className="min-w-0 flex-1 truncate text-on-surface" title={displayPath(src)}>
+                        {displayPath(src)}
+                        {lineLabel(src) && <span className="text-on-surface-variant"> {lineLabel(src)}</span>}
+                      </span>
+                      {scoreLabel(src) && <span className="shrink-0 text-secondary">{scoreLabel(src)}</span>}
+                    </li>
+                  ))}
                 </ul>
               </Card>
             )}
           </div>
         </aside>
+        )}
       </div>
     </AppShell>
   );
