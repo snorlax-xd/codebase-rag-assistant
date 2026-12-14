@@ -12,7 +12,7 @@ Result on 2026-12-14: **ALL 8 STEPS PASSED** (build run separately: PASS).
 
 | Gate | Configuration | Result |
 |---|---|---|
-| Backend tests | `tests/audit/security` (pytest 9.2) | 433 passed |
+| Backend tests | `tests/audit/security` (pytest 9.2) | 435 passed (433 at the coverage run, +2 for CM-102) |
 | ruff | `backend/pyproject.toml`: E, F, W, I, B, BLE, UP, RUF, PLC0415, TRY002, PLW1508; line length 120; one justified exception (E402 in `main.py`: logging is configured before the app is imported) | clean |
 | mypy | `backend/pyproject.toml`: `check_untyped_defs`, no implicit Optional, unused-ignore warnings; tree-sitter grammars (untyped) ignored | 0 errors in 18 files |
 | Frontend tests | `node --test` (Node 24) | 55 passed |
