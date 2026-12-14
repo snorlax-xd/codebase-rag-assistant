@@ -25,7 +25,7 @@ def _fresh_qdrant_mock():
 
 
 # ------------------------------------------------------------------ CM-083
-def test_unhandled_error_is_json_with_cors_and_no_detail(client, monkeypatch):
+def test_unhandled_error_is_json_with_cors_and_no_detail(client, monkeypatch, ws):  # ws: a cloned repository, required since CM-102
     def boom(_text):
         raise Exception("Gemini API Error 400: secret-internal-detail C:\\Users\\x")
 
@@ -72,7 +72,7 @@ def test_search_on_missing_collection_returns_no_results():
     assert not QDRANT_MOCK.query_points.called
 
 
-def test_search_endpoint_on_missing_collection_is_empty_200(client, monkeypatch):
+def test_search_endpoint_on_missing_collection_is_empty_200(client, monkeypatch, ws):  # ws: a cloned repository, required since CM-102
     QDRANT_MOCK.collection_exists.return_value = False
     monkeypatch.setattr(repo_service, "generate_embedding", lambda _t: [0.0] * 8)
     r = client.get("/search", params={"query": "hello", "repo_name": "legit"})

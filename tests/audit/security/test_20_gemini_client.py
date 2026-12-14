@@ -166,7 +166,7 @@ def test_non_retryable_errors_are_not_retried(status, body, error, post):
     (EmbeddingAuthError(), 502),
 ])
 @pytest.mark.parametrize("path", ["/search", "/ask"])
-def test_gemini_errors_map_to_http_statuses(error, status, path, client, monkeypatch):
+def test_gemini_errors_map_to_http_statuses(error, status, path, client, monkeypatch, ws):  # ws: a cloned repository, required since CM-102
     from app.api import repo_api
 
     def boom(_q, **_kw):

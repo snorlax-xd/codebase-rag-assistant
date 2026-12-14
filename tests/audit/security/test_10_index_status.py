@@ -154,7 +154,7 @@ def test_embedding_other_400_is_not_an_auth_error(monkeypatch):
 
 
 @pytest.mark.parametrize("path", ["/search", "/ask"])
-def test_search_and_ask_report_rejected_key_as_502(path, client, monkeypatch):
+def test_search_and_ask_report_rejected_key_as_502(path, client, monkeypatch, ws):  # ws: a cloned repository, required since CM-102
     def rejected(_text, **_kw):
         raise EmbeddingAuthError("Gemini API key rejected (HTTP 400)")
 

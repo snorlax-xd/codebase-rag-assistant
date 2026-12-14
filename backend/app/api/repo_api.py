@@ -47,7 +47,8 @@ def _existing_repo(repo_name: str) -> Path:
 
 def _retrieval_scope(repo_name: str | None, all_repos: bool) -> str | None:
     """Repository to search in (CM-010, decision D2): repo_name is required unless the
-    caller explicitly asks for every indexed repository with all_repos=true."""
+    caller explicitly asks for every indexed repository with all_repos=true. A named
+    repository must be cloned: 404 before any Gemini call (CM-102)."""
     if repo_name is None:
         if all_repos:
             return None
@@ -55,10 +56,8 @@ def _retrieval_scope(repo_name: str | None, all_repos: bool) -> str | None:
             status_code=400,
             detail="Choose a repository (repo_name) or set all_repos=true to search every indexed repository.",
         )
-    try:
-        return validate_repo_id(repo_name)
-    except InvalidRepoId:
-        raise HTTPException(status_code=400, detail=INVALID_ID) from None
+    _existing_repo(repo_name)  # 400 invalid id, 404 not cloned
+    return validate_repo_id(repo_name)
 
 
 def _display_root(repo_id: str) -> str:

@@ -35,7 +35,7 @@ def test_backend_imports_without_a_key(tmp_path):
 
 
 @pytest.mark.parametrize("path", ["/search", "/ask"])
-def test_gemini_routes_answer_503_without_a_key(path, no_key, client):
+def test_gemini_routes_answer_503_without_a_key(path, no_key, client, ws):  # ws: a cloned repository, required since CM-102
     r = client.get(path, params={"query": "x", "repo_name": "legit"})
     evidence("cm037-503", path=path, status=r.status_code, body=r.text[:120])
     assert r.status_code == 503 and "GOOGLE_API_KEY" in r.json()["detail"]

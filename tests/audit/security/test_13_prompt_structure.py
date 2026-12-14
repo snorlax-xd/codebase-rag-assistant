@@ -80,7 +80,8 @@ def test_plain_string_chunks_still_work(recorder):
     assert found == [("unknown", "0-0", "def b():\n    pass")]
 
 
-def test_ask_passes_path_and_line_range_to_the_prompt(monkeypatch, recorder, client):
+def test_ask_passes_path_and_line_range_to_the_prompt(monkeypatch, recorder, client, ws):  # ws: a cloned repository, required since CM-102
+    (ws.repos / "demo").mkdir()
     from app.api import repo_api
 
     hit = SimpleNamespace(score=0.9, payload={

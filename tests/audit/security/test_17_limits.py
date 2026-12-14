@@ -25,7 +25,7 @@ def cheap_ask(monkeypatch):
 
 
 @pytest.mark.parametrize("path,env", [("/ask", "ASK_PER_MINUTE"), ("/search", "SEARCH_PER_MINUTE")])
-def test_per_minute_cap(path, env, client, cheap_ask, monkeypatch):
+def test_per_minute_cap(path, env, client, cheap_ask, monkeypatch, ws):  # ws: a cloned repository, required since CM-102
     monkeypatch.setenv(env, "2")
     codes = [client.get(path, params={"query": "x", "repo_name": "legit"}) for _ in range(3)]
     evidence("cm004-rate", path=path, codes=[r.status_code for r in codes], retry=codes[-1].headers.get("retry-after"))
@@ -35,7 +35,7 @@ def test_per_minute_cap(path, env, client, cheap_ask, monkeypatch):
 
 @pytest.mark.parametrize("path,group,env", [("/ask", "ask", "ASK_MAX_CONCURRENT"),
                                             ("/search", "search", "SEARCH_MAX_CONCURRENT")])
-def test_concurrency_cap(path, group, env, client, cheap_ask, monkeypatch):
+def test_concurrency_cap(path, group, env, client, cheap_ask, monkeypatch, ws):  # ws: a cloned repository, required since CM-102
     monkeypatch.setenv(env, "1")
     limits.acquire(group)  # one request already in flight
     try:
@@ -46,7 +46,7 @@ def test_concurrency_cap(path, group, env, client, cheap_ask, monkeypatch):
     assert client.get(path, params={"query": "x", "repo_name": "legit"}).status_code == 200
 
 
-def test_slot_is_released_after_an_error(client, monkeypatch):
+def test_slot_is_released_after_an_error(client, monkeypatch, ws):  # ws: a cloned repository, required since CM-102
     from app.api import repo_api
 
     def boom(_q, **_kw):
@@ -79,7 +79,7 @@ def test_one_indexing_job_at_a_time(ws, client, captured):
     index_status.clear()
 
 
-def test_zero_disables_a_cap(client, cheap_ask, monkeypatch):
+def test_zero_disables_a_cap(client, cheap_ask, monkeypatch, ws):  # ws: a cloned repository, required since CM-102
     monkeypatch.setenv("SEARCH_PER_MINUTE", "0")
     codes = {client.get("/search", params={"query": "x", "repo_name": "legit"}).status_code for _ in range(40)}
     assert codes == {200}

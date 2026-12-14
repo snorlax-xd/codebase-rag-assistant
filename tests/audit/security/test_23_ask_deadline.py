@@ -17,7 +17,7 @@ from conftest import REPO_ROOT, evidence
 from app.services import embedding_service, gemini_errors, llm_service
 
 
-def test_ask_passes_its_deadline_to_embedding_and_generation(client, monkeypatch):
+def test_ask_passes_its_deadline_to_embedding_and_generation(client, monkeypatch, ws):  # ws: a cloned repository, required since CM-102
     from app.api import repo_api
     seen = {}
 
@@ -75,7 +75,7 @@ def test_embedding_respects_a_shorter_deadline(monkeypatch):
     assert state.now <= 3
 
 
-def test_route_answers_504_soon_after_the_deadline(client, monkeypatch):
+def test_route_answers_504_soon_after_the_deadline(client, monkeypatch, ws):  # ws: a cloned repository, required since CM-102
     from app.api import repo_api
     monkeypatch.setenv("ASK_DEADLINE_SECONDS", "0.3")
     monkeypatch.setattr(repo_api, "_ask_sync", lambda *a, **k: time.sleep(5))

@@ -83,7 +83,8 @@ def test_sources_carry_relative_path_line_range_and_full_content():
     assert len(source["content"]) == 1800 and source["score"] == 0.81
 
 
-def test_search_endpoint_returns_whole_pieces(client, qdrant_returns, monkeypatch):
+def test_search_endpoint_returns_whole_pieces(client, qdrant_returns, monkeypatch, ws):  # ws: a cloned repository, required since CM-102
+    (ws.repos / "r").mkdir()
     from app.services import repo_service
 
     monkeypatch.setattr(repo_service, "generate_embedding", lambda *a, **k: [0.0])
@@ -94,3 +95,24 @@ def test_search_endpoint_returns_whole_pieces(client, qdrant_returns, monkeypatc
     assert response.status_code == 200, response.text
     hit = response.json()["results"][0]
     assert len(hit["content"]) == 1500 and hit["relative_path"] == "a.py" and hit["end_line"] == 30
+
+
+@pytest.mark.parametrize("path", ["/search", "/ask"])
+def test_missing_repository_is_refused_before_any_gemini_call(path, client, ws, monkeypatch):
+    """CM-102: a repository that is not cloned answers 404 'not cloned' without embedding
+    the question (on 334fd2b..D the embedding call ran first: cost, rate limit, and a
+    misleading 502 with an invalid key)."""
+    from app.api import repo_api
+    from app.services import repo_service
+
+    calls = []
+    def spy(*args, **kwargs):
+        calls.append(args)
+        return [0.0]
+    monkeypatch.setattr(repo_service, "generate_embedding", spy)
+    monkeypatch.setattr(repo_api, "generate_embedding", spy)
+    response = client.get(path, params={"query": "q", "repo_name": "no_such_repo"})
+    evidence(f"cm102{path.replace('/', '-')}", status=response.status_code, detail=response.json().get("detail"),
+             embedding_calls=len(calls))
+    assert response.status_code == 404 and "not cloned" in response.json()["detail"]
+    assert calls == []

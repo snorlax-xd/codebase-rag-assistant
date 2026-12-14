@@ -86,7 +86,7 @@ def test_invalid_repo_name_is_refused(path, client):
 
 
 @pytest.mark.parametrize("path", ["/search", "/ask"])
-def test_repo_filter_or_explicit_all_repos(path, client, monkeypatch):
+def test_repo_filter_or_explicit_all_repos(path, client, monkeypatch, ws):  # ws: a cloned repository, required since CM-102
     from app.api import repo_api
     from app.services import repo_service
     seen = []
