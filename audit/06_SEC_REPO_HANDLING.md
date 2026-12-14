@@ -8,7 +8,7 @@ Threat model (Decision 3): localhost-only. The attacker is a **malicious reposit
 - The tests mock Gemini and Qdrant completely.
 - They block every non-loopback socket and all `requests` calls.
 - They replace the Qdrant collection name with `cm_audit_step6_never_real`, and assert after every test that `codebase_chunks` was never used.
-- All repos, canaries and clones live in pytest `tmp_path` (`%TEMP%\pytest-of-Lenovo\…`).
+- All repos, canaries and clones live in pytest `tmp_path` (`%TEMP%\pytest-of-<user>\…`).
 - The only real `git` processes are local `file://` clones inside `tmp_path` (tests 2 and 6). They show how links and git directories end up on disk. There is no network clone.
 
 ## 0. How to run
@@ -121,7 +121,7 @@ EVIDENCE | index-repo-missing | status=200 | response={'status': 'indexing_start
 | junction `jdir` → outside dir | walked (`islink=False`, `isdir=True`) | **canary read and returned** (xfail CM-053) |
 | dir symlink `sdir` → outside dir | not descended (`islink=True`, `followlinks=False`) | no leak (pass) |
 | file symlink `innocent.py` → outside canary | listed as a file; `open()` follows the link | **canary read** (xfail CM-053) |
-| dangling file symlink | `open()` → `[WinError 2] … 'C:\\Users\\Lenovo\\…'` stored in `parsed.error` | no crash, but the absolute local path is in the result (pass) |
+| dangling file symlink | `open()` → `[WinError 2] … 'C:\\Users\\<user>\\…'` stored in `parsed.error` | no crash, but the absolute local path is in the result (pass) |
 | junction `loop` → repo itself | walked until Windows' reparse-depth limit | **terminates, but `main.py` is returned 64 times**; deepest path 440 chars (xfail) |
 | dir symlink `selfloop` → repo | not descended | 1 copy (pass) |
 | two junctions `loopA`, `loopB` → repo | exponential walk | **scan did not finish: `TIMEOUT after 20s (child killed)`**; `os.walk` passed 3 000 dirs before the in-process cap (xfail, DoS) |
