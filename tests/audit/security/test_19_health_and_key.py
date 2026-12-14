@@ -93,7 +93,7 @@ def test_health_is_degraded_without_a_key(no_key, client):
 def test_config_lists_effective_settings_without_secrets(client, monkeypatch):
     """Decision D3 / CM-056: the Settings page shows the backend's real settings, read-only.
     The allow-list never includes keys, tokens or URLs."""
-    monkeypatch.setenv("GOOGLE_API_KEY", "AIzaFAKE-config-test-key-0000000000000")
+    monkeypatch.setenv("GOOGLE_API_KEY", "fake-gemini-key-config-test-000000")
     monkeypatch.setenv("ADMIN_TOKEN", "fake-admin-token-config-test")
     monkeypatch.setenv("QDRANT_API_KEY", "fake-qdrant-key-config-test")
     monkeypatch.setenv("SEARCH_LIMIT", "7")
@@ -104,7 +104,7 @@ def test_config_lists_effective_settings_without_secrets(client, monkeypatch):
     assert response.status_code == 200
     body = response.json()
     text = response.text
-    for secret in ("AIzaFAKE", "fake-admin-token", "fake-qdrant-key", "googleapis.com"):
+    for secret in ("fake-gemini-key", "fake-admin-token", "fake-qdrant-key", "googleapis.com"):
         assert secret not in text
     values = {item["env"]: item["value"] for item in body["settings"]}
     evidence("d3-config", keys=sorted(values), key_configured=body["gemini_key_configured"])
