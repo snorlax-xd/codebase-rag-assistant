@@ -122,3 +122,22 @@ def test_every_backend_setting_is_documented(doc):
     missing = [n for n in names if not re.search(rf"\b{n}\b", text)]
     evidence(f"cm015-doc-{Path(doc).name}", total=len(names), missing=missing)
     assert len(names) > 30 and missing == []
+
+
+LOCAL_ARTEFACTS = [
+    "backend/.venv/Scripts/python.exe", ".venv/x", "venv/x", ".mypy_cache/x", ".ruff_cache/x",
+    ".pytest_cache/x", ".coverage", "htmlcov/index.html", "backend/coverage.xml",
+    "frontend/codemind-ai/coverage/lcov.info", "frontend/codemind-ai/AGENTS.md",
+    "frontend/codemind-ai/tsconfig.tsbuildinfo", "backend/repositories/o__r/a.py",
+]
+
+
+def test_local_artefacts_are_ignored_by_the_committed_gitignore(tmp_path):
+    """CM-076, CM-021: judged with the committed .gitignore only, in a fresh repository, so
+    a clone's own .git/info/exclude cannot hide a missing entry."""
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / ".gitignore").write_bytes((ROOT / ".gitignore").read_bytes())
+    missing = [p for p in LOCAL_ARTEFACTS
+               if subprocess.run(["git", "check-ignore", "-q", "--no-index", p], cwd=tmp_path).returncode != 0]
+    evidence("cm076-gitignore", missing=missing)
+    assert missing == []

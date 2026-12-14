@@ -1,11 +1,24 @@
 # Python
 venv/
+.venv/
 __pycache__/
 *.pyc
+# Tool caches and coverage output (CM-076)
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+coverage/
+*.tsbuildinfo
 
 # Node
 node_modules/
 .next/
+# Written again by every `next dev` run (Next.js agent notes); not project documentation.
+frontend/codemind-ai/AGENTS.md
 
 # Logs
 *.log
@@ -46,6 +59,6 @@ stitch_to_antigravity_codebase_rag_ui/
 # Build logs
 build.log
 
-# Architecture notes
+# Old source dumps, removed in 9c32db2; kept here so they are not added again (CM-021)
 arch.txt
 backend_arch.txt
