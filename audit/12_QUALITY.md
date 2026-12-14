@@ -50,7 +50,7 @@ Backend total: **1528/1599 lines = 95.6 %** (in-process tests; child-interpreter
 | `app/services/secret_filter.py` | 46 | 46 | 100.0 % |  |
 
 Before D3 the total was 93.9 % and the weakest modules were `qdrant_service.py` (81 %) and `llm_service.py` (87 %). What changed and what is still not run:
-- `qdrant_service.py`, `llm_service.py`: before D3 the store step (`store_embedding`) and the generation client (`get_client`, error classification) were never executed because the harness replaces them. D3 added an end-to-end indexing test (scan → chunk → fake embeddings → the real `store_embedding` → Qdrant mock: one point per piece with its id, path and line range) and tests for every error branch and the client's key/timeout. What remains are Qdrant-down branches and defensive returns.
+- `qdrant_service.py`, `llm_service.py`: before D3 the store step (`store_embedding`) and the generation client (`get_client`, error classification) were never executed because the harness replaces them. D3 added an end-to-end indexing test (scan → chunk → fake embeddings → the real `store_embedding` → Qdrant mock: one point per piece with its id, path and line range) and tests for every error branch and the client's key/timeout. `qdrant_service.py` is now fully covered; in `llm_service.py` three defensive lines remain.
 - `file_service.py`, `repo_paths.py`: OS error branches (unreadable directory, link checks that only fail on some filesystems).
 - `chunker.py`: fallbacks for grammar node shapes the fixtures do not contain.
 
