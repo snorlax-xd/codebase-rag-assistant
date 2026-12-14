@@ -29,6 +29,14 @@ How the scripts behave:
 - `stop-all.ps1` stops only the processes that `start-all.ps1` started (it tracks them through PID files in `C:\cm-local\pids`).
 - Logs are in `C:\cm-local\logs`.
 
+### Harmless messages (CM-077)
+These appear in a normal local run and need no action:
+- **Qdrant log:** `Config file not found` (it runs on defaults plus the environment set by `start-all.ps1`), `Filesystem type check is not supported` (Windows), and a missing Web UI `./static` folder (the dashboard is not installed; the API works).
+- **`localhost` vs `127.0.0.1`:** every service listens on IPv4 `127.0.0.1` only. A client that tries `::1` first for `localhost` may wait a moment before falling back; use `127.0.0.1` if a request seems slow to start.
+- **Log files look garbled** (e.g. `â€”` for `—`) in Windows PowerShell 5.1: the logs are UTF-8. Read them with `Get-Content <file> -Encoding UTF8`.
+- **Process IDs:** the backend's `python.exe` and `next dev` start child processes, so the PID listening on a port differs from the one in `C:\cm-local\pids`. `stop-all.ps1` stops the whole process tree (`taskkill /T`), so nothing is left behind.
+- **Next.js writes `frontend/codemind-ai/AGENTS.md`** on every `next dev` start. It is git-ignored.
+
 ## Gemini API key
 The backend reads the key from the `GOOGLE_API_KEY` environment variable. It does not read `.env` files. `start-all.ps1` takes the key from `CM_REAL_KEY` and passes it only to the backend process, so it is never written to disk.
 
