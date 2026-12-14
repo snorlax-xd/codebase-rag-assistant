@@ -17,6 +17,12 @@ type AppShellProps = {
   showRepoPills?: boolean;
   showContextButton?: boolean;
   showRunAnalysis?: boolean;
+  /** RUN ANALYSIS handler (Architecture: rescan the repository, decision D1). */
+  onRunAnalysis?: () => void;
+  runAnalysisBusy?: boolean;
+  /** Chat: whether the context panel is shown, and the topbar toggle for it (D1). */
+  contextOpen?: boolean;
+  onToggleContext?: () => void;
   topbarActions?: React.ReactNode;
   fullBleed?: boolean;
   hideSidebar?: boolean;
@@ -29,6 +35,10 @@ export default function AppShell({
   showRepoPills,
   showContextButton,
   showRunAnalysis,
+  onRunAnalysis,
+  runAnalysisBusy,
+  contextOpen,
+  onToggleContext,
   topbarActions,
   fullBleed = false,
   hideSidebar = false,
@@ -63,6 +73,10 @@ export default function AppShell({
           showRepoPills={showRepoPills}
           showContextButton={showContextButton}
           showRunAnalysis={showRunAnalysis}
+          onRunAnalysis={onRunAnalysis}
+          runAnalysisBusy={runAnalysisBusy}
+          contextOpen={contextOpen}
+          onToggleContext={onToggleContext}
           actions={topbarActions}
           onMenuClick={() => setSidebarOpen((o) => !o)}
         />

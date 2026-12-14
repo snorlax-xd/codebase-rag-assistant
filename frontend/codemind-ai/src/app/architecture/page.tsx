@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { useRouter } from "next/navigation";
 
 import ArchitectureFlow from "@/components/features/ArchitectureFlow";
 import AppShell from "@/components/layout/AppShell";
@@ -17,6 +16,8 @@ import {
   setActiveRepo as makeActive,
 } from "@/lib/repoId";
 import { listRepoFiles, type ScannedFile } from "@/lib/api/client";
+import { relativeRepoPath } from "@/lib/fileTree";
+import { buildGraphData, MAX_GRAPH_FILES, topDirectoryOf } from "@/lib/importGraph";
 
 const REPOS_KEY = "codemind_repos";
 const ARCH_HISTORY_KEY = "codemind_architecture_history";
@@ -42,27 +43,16 @@ function readStoredRepos(): StoredRepo[] {
   }
 }
 
-function topDirectory(path: string, fileName: string): string {
-  const normalized = path.replace(/\\/g, "/");
-  const parts = normalized.split("/").filter(Boolean);
-  const repoMarkerIndex = parts.findIndex((p) => p === "repositories");
-  const relative =
-    repoMarkerIndex >= 0
-      ? parts.slice(repoMarkerIndex + 2).join("/")
-      : parts.slice(-3).join("/");
-  const first = relative.split("/").filter(Boolean)[0];
-  return first && first !== fileName ? first : "root";
-}
-
 function getArchitectureStats(files: ScannedFile[]) {
   const languages = new Map<string, number>();
   const directories = new Map<string, number>();
   let filesWithContent = 0;
 
   for (const file of files) {
-    const directory = topDirectory(file.path, file.file_name);
+    // Same rule as Chat's summary: files at the repository root belong to no directory (CM-091).
+    const directory = topDirectoryOf(relativeRepoPath(file.path));
     languages.set(file.language, (languages.get(file.language) ?? 0) + 1);
-    directories.set(directory, (directories.get(directory) ?? 0) + 1);
+    if (directory) directories.set(directory, (directories.get(directory) ?? 0) + 1);
     if (file.lines > 0) filesWithContent += 1;
   }
 
@@ -87,7 +77,6 @@ function getArchitectureStats(files: ScannedFile[]) {
 }
 
 export default function ArchitecturePage() {
-  const router = useRouter();
   const [repoName, setRepoName] = useState<string | null>(null);
   const [knownRepos, setKnownRepos] = useState<StoredRepo[]>([]);
   const [files, setFiles] = useState<ScannedFile[]>([]);
@@ -191,16 +180,45 @@ export default function ArchitecturePage() {
   };
 
   const stats = useMemo(() => getArchitectureStats(files), [files]);
+  const graph = useMemo(() => buildGraphData(files), [files]);
+  const rescan = useCallback(() => {
+    if (currentRepoRef.current) loadArchitecture(currentRepoRef.current);
+  }, [loadArchitecture]);
+
+  const statusMessage = loading
+    ? `Loading architecture for ${repoName}...`
+    : error
+      ? error
+      : repoName && files.length === 0
+        ? "No supported source files found in this repository."
+        : null;
 
   return (
-    <AppShell title="Architecture Graph" showRunAnalysis fullBleed>
+    <AppShell
+      title="Architecture Graph"
+      showRunAnalysis
+      onRunAnalysis={repoName ? rescan : undefined}
+      runAnalysisBusy={loading}
+      fullBleed
+    >
       <div className="relative flex min-h-0 flex-1 grid-bg">
-        <ArchitectureFlow
-          files={files}
-          repoName={repoName}
-          loading={loading}
-          error={error}
-        />
+        <ArchitectureFlow data={graph} repoName={repoName} />
+
+        {/* Status in the free centre of the canvas, clear of the corner panels (CM-098). */}
+        {statusMessage && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-8">
+            <p
+              role={error ? "alert" : "status"}
+              className={`pointer-events-auto max-w-md rounded-xl border px-5 py-3 text-center font-mono text-sm ${
+                error
+                  ? "border-tertiary-container/40 bg-tertiary-container/10 text-tertiary"
+                  : "border-outline-variant bg-surface-container-low text-on-surface-variant"
+              }`}
+            >
+              {statusMessage}
+            </p>
+          </div>
+        )}
 
         {/* ── Repo picker overlay — shown only when no repo is selected ── */}
         {!repoName && !loading && (
@@ -271,6 +289,16 @@ export default function ArchitecturePage() {
                     {stats.fileCount}
                   </span>
                 </div>
+                {graph.capped && (
+                  <p className="rounded border border-tertiary-container/40 bg-tertiary-container/10 px-2 py-1 text-[11px] leading-snug text-tertiary" role="status">
+                    Graph shows the first {MAX_GRAPH_FILES} of {graph.totalFiles} files; imports to files
+                    not shown are left out.
+                  </p>
+                )}
+                <div className="flex justify-between">
+                  <span className="text-on-surface-variant">Import links</span>
+                  <span className="font-bold text-primary">{graph.edges.length}</span>
+                </div>
                 <div className="flex justify-between">
                   <span className="text-on-surface-variant">Directories</span>
                   <span className="font-bold text-primary">
@@ -323,20 +351,23 @@ export default function ArchitecturePage() {
                       <span className="text-sm font-medium text-on-surface">
                         {directory}
                       </span>
-                      <span className="shrink-0 rounded bg-secondary/20 px-2 py-0.5 font-mono text-[10px] font-medium uppercase text-secondary">
-                        {count} files
+                      <span className="shrink-0 rounded bg-secondary/20 px-2 py-0.5 font-mono text-[10px] font-medium text-secondary">
+                        {count} {count === 1 ? "file" : "files"}
                       </span>
                     </div>
-                    <p className="mt-2 text-xs text-on-surface-variant">
-                      Directory cluster detected from repository scan.
-                    </p>
                   </div>
                 ))}
                 {stats.topDirectories.length === 0 && (
                   <p className="text-xs text-on-surface-variant">
-                    {repoName
-                      ? "Scanning repository for signals..."
-                      : "Add and scan a repository to populate architecture signals."}
+                    {!repoName
+                      ? "Add and scan a repository to populate architecture signals."
+                      : loading
+                        ? "Scanning repository..."
+                        : error
+                          ? "Not available: the scan failed."
+                          : files.length > 0
+                            ? "All files are at the repository root."
+                            : "No supported source files found."}
                   </p>
                 )}
               </div>
@@ -345,7 +376,7 @@ export default function ArchitecturePage() {
                 size="sm"
                 className="mt-4 w-full"
                 disabled={!repoName || loading}
-                onClick={() => repoName && loadArchitecture(repoName)}
+                onClick={rescan}
               >
                 {loading ? "Scanning..." : "Rescan Repo"}
               </Button>
@@ -373,7 +404,7 @@ export default function ArchitecturePage() {
                             : "h-2 w-2 rounded-full bg-tertiary"
                       }
                     />
-                    {language} ({count})
+                    {language} ({count} {count === 1 ? "file" : "files"})
                   </li>
                 ))}
                 {stats.topLanguages.length === 0 && (

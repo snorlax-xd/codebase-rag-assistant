@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import {
-  Bell,
   ChevronDown,
   FileCode2,
   Menu,
@@ -30,6 +29,9 @@ type TopbarProps = {
   showContextButton?: boolean;
   showRunAnalysis?: boolean;
   onRunAnalysis?: () => void;
+  runAnalysisBusy?: boolean;
+  contextOpen?: boolean;
+  onToggleContext?: () => void;
   actions?: React.ReactNode;
   onMenuClick?: () => void;
 };
@@ -70,6 +72,9 @@ export default function Topbar({
   showContextButton = false,
   showRunAnalysis = false,
   onRunAnalysis,
+  runAnalysisBusy = false,
+  contextOpen = false,
+  onToggleContext,
   actions,
   onMenuClick,
 }: TopbarProps) {
@@ -287,57 +292,47 @@ export default function Topbar({
       <div className="flex shrink-0 items-center gap-1 md:gap-3">
         {actions}
 
-        {showContextButton && (
+        {showContextButton && onToggleContext && (
+          // Shows or hides Chat's repository context panel (decision D1); the panel itself
+          // only fits from the xl breakpoint, so the toggle appears there too.
           <Button
             variant="secondary"
             size="sm"
-            className="hidden border-primary/20 shadow-[0_0_24px_rgba(128,131,255,0.12)] sm:flex"
+            onClick={onToggleContext}
+            aria-pressed={contextOpen}
+            aria-controls="chat-context-panel"
+            className="hidden border-primary/20 shadow-[0_0_24px_rgba(128,131,255,0.12)] xl:flex"
           >
-            <Zap size={16} className="fill-primary text-primary" />
-            Right Contextual Intelligence
+            <Zap size={16} className={contextOpen ? "fill-primary text-primary" : "text-primary"} />
+            {contextOpen ? "Hide context" : "Show context"}
           </Button>
         )}
 
-        {showRunAnalysis && (
+        {showRunAnalysis && onRunAnalysis && (
           <Button
             variant="accent"
             size="sm"
             onClick={onRunAnalysis}
+            disabled={runAnalysisBusy}
+            title="Rescan the repository's files and rebuild the graph"
             className="hidden shadow-[0_0_28px_rgba(128,131,255,0.35)] sm:inline-flex"
           >
-            <Sparkles size={16} />
-            RUN ANALYSIS
+            <Sparkles size={16} className={runAnalysisBusy ? "animate-spin" : undefined} />
+            {runAnalysisBusy ? "ANALYZING..." : "RUN ANALYSIS"}
           </Button>
         )}
 
-        <motion.button
-          type="button"
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          className="rounded-lg p-2 text-on-surface-variant transition hover:bg-surface-variant/50 hover:text-primary"
-          aria-label="Notifications"
+        <Link
+          href="/settings"
+          className={cn(
+            "rounded-lg p-2 text-on-surface-variant transition hover:bg-surface-variant/50 hover:text-primary",
+            pathname.startsWith("/settings") && "text-primary"
+          )}
+          aria-label="Settings"
+          title="Settings"
         >
-          <Bell size={18} />
-        </motion.button>
-
-        {!showContextButton && (
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.05 }}
-            className="rounded-lg p-2 text-on-surface-variant transition hover:bg-surface-variant/50 hover:text-primary"
-            aria-label="Settings"
-          >
-            <Settings size={18} />
-          </motion.button>
-        )}
-
-        <motion.div
-          whileHover={{ scale: 1.06 }}
-          className="relative flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-primary-container to-secondary-container text-xs font-bold text-on-primary-container shadow-[0_0_20px_rgba(128,131,255,0.35)]"
-        >
-          JD
-          <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-background bg-secondary status-pulse" />
-        </motion.div>
+          <Settings size={18} />
+        </Link>
       </div>
     </header>
   );
