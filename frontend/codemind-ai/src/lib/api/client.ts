@@ -1,7 +1,7 @@
 import type { Health } from "@/lib/health";
 import type { IndexStatus } from "@/lib/indexing";
 
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+import { API_BASE_URL } from "../config.ts"; // relative: also loaded by the Node test runner
 
 // One entry of GET /repo-files: no file content (CM-032). Content comes from getRepoFile().
 export type ScannedFile = {
@@ -60,7 +60,7 @@ export async function askQuestion(
 ) {
   // Every question is scoped to one repository (CM-010); the UI never searches all repos.
   if (!repoName) throw new Error("Select a repository first.");
-  const res = await fetch(withRepoParam(`${BASE_URL}/ask?query=${encodeURIComponent(query)}`, repoName), {
+  const res = await fetch(withRepoParam(`${API_BASE_URL}/ask?query=${encodeURIComponent(query)}`, repoName), {
     signal,
   });
   if (!res.ok) throw await errorFromResponse(res);
@@ -71,7 +71,7 @@ export async function searchCode(query: string, repoName?: string | null) {
   // Every question is scoped to one repository (CM-010); the UI never searches all repos.
   if (!repoName) throw new Error("Select a repository first.");
   const res = await fetch(
-    withRepoParam(`${BASE_URL}/search?query=${encodeURIComponent(query)}`, repoName)
+    withRepoParam(`${API_BASE_URL}/search?query=${encodeURIComponent(query)}`, repoName)
   );
   if (!res.ok) throw await errorFromResponse(res);
   return res.json();
@@ -81,7 +81,7 @@ export type CloneResult = { status: "cloned" | "already_exists"; repo_id: string
 
 export async function cloneRepo(repoUrl: string): Promise<CloneResult> {
   const res = await fetch(
-    `${BASE_URL}/clone-repo?repo_url=${encodeURIComponent(repoUrl)}`,
+    `${API_BASE_URL}/clone-repo?repo_url=${encodeURIComponent(repoUrl)}`,
     { method: "POST" }
   );
   if (!res.ok) throw await errorFromResponse(res);
@@ -90,7 +90,7 @@ export async function cloneRepo(repoUrl: string): Promise<CloneResult> {
 
 export async function indexRepo(repoName: string) {
   const res = await fetch(
-    `${BASE_URL}/index-repo?repo_name=${encodeURIComponent(repoName)}`,
+    `${API_BASE_URL}/index-repo?repo_name=${encodeURIComponent(repoName)}`,
     { method: "POST" }
   );
   if (!res.ok) throw await errorFromResponse(res);
@@ -98,7 +98,7 @@ export async function indexRepo(repoName: string) {
 }
 
 export async function listRepoFiles(repoName: string) {
-  const res = await fetch(`${BASE_URL}/repo-files?repo_name=${encodeURIComponent(repoName)}`);
+  const res = await fetch(`${API_BASE_URL}/repo-files?repo_name=${encodeURIComponent(repoName)}`);
   if (!res.ok) throw await errorFromResponse(res);
   return res.json() as Promise<{
     repository: string;
@@ -111,7 +111,7 @@ export async function listRepoFiles(repoName: string) {
 /** One file's content, validated and with secrets redacted by the backend (CM-032). */
 export async function getRepoFile(repoName: string, relativePath: string): Promise<RepoFile> {
   const res = await fetch(
-    `${BASE_URL}/repo-file?repo_name=${encodeURIComponent(repoName)}&path=${encodeURIComponent(relativePath)}`
+    `${API_BASE_URL}/repo-file?repo_name=${encodeURIComponent(repoName)}&path=${encodeURIComponent(relativePath)}`
   );
   if (!res.ok) throw await errorFromResponse(res);
   return res.json() as Promise<RepoFile>;
@@ -119,7 +119,7 @@ export async function getRepoFile(repoName: string, relativePath: string): Promi
 
 
 export async function getIndexStatus(repoName: string): Promise<IndexStatus> {
-  const res = await fetch(`${BASE_URL}/index-status?repo_name=${encodeURIComponent(repoName)}`);
+  const res = await fetch(`${API_BASE_URL}/index-status?repo_name=${encodeURIComponent(repoName)}`);
   if (!res.ok) throw await errorFromResponse(res);
   return res.json() as Promise<IndexStatus>;
 }
@@ -129,14 +129,14 @@ export type EffectiveConfig = { gemini_key_configured: boolean; settings: Config
 
 /** The backend's settings in effect, without secrets (decision D3). */
 export async function getConfig(): Promise<EffectiveConfig> {
-  const res = await fetch(`${BASE_URL}/config`, { cache: "no-store" });
+  const res = await fetch(`${API_BASE_URL}/config`, { cache: "no-store" });
   if (!res.ok) throw await errorFromResponse(res);
   return res.json() as Promise<EffectiveConfig>;
 }
 
 /** Backend readiness (CM-045): never calls Gemini, safe to poll. */
 export async function getHealth(): Promise<Health> {
-  const res = await fetch(`${BASE_URL}/health`, { cache: "no-store" });
+  const res = await fetch(`${API_BASE_URL}/health`, { cache: "no-store" });
   if (!res.ok) throw await errorFromResponse(res);
   return res.json() as Promise<Health>;
 }
