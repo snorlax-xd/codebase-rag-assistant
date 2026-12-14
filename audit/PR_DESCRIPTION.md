@@ -1,6 +1,6 @@
 # Audit fixes: localhost hardening, security, dependencies, correctness, cleanup
 
-Merges the whole audit chain into `main` (decision: one PR, 2026-12-14). Branch `fix/section-d-cleanup` contains every earlier fix branch: `fix/localhost-only` → `fix/broken-behaviour` → `fix/section-a-security` → `fix/section-b-deps` → `fix/section-c-correctness` → `fix/section-d-cleanup` (106 commits, one issue per commit).
+Merges the whole audit chain into `main` (decision: one PR, 2026-12-14). Branch `fix/section-d-cleanup` contains every earlier fix branch: `fix/localhost-only` → `fix/broken-behaviour` → `fix/section-a-security` → `fix/section-b-deps` → `fix/section-c-correctness` → `fix/section-d-cleanup` (110 commits, one issue per commit).
 
 **Please merge with a merge commit, not squash:** `audit/ISSUES.md` cites the individual commit hashes.
 
