@@ -13,6 +13,9 @@ services:
     environment:
       - QDRANT_HOST=qdrant
       - QDRANT_PORT=6333
+      # From the host environment or a .env file next to this file; never write the key
+      # here. Unset: the backend starts and /health reports it (CM-038, CM-037).
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
     depends_on:
       - qdrant
     volumes:

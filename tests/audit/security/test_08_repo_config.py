@@ -96,3 +96,14 @@ def test_run_locally_doc_covers_scripts_key_and_scope():
     assert not re.search(r"AIza[0-9A-Za-z_-]{20,}", text)
     for script in ("start-all.ps1", "stop-all.ps1", "status.ps1"):
         assert (ROOT / "audit" / "local" / script).exists()  # the doc points at real files
+
+
+def test_compose_passes_the_gemini_key_from_the_environment():
+    """CM-038 (config part): the backend service receives GOOGLE_API_KEY from the host
+    environment / .env next to the compose file, never a literal value in the file.
+    (Running Docker is out of scope; this checks the file.)"""
+    env = _compose()["services"]["backend"]["environment"]
+    entries = env if isinstance(env, list) else [f"{k}={v}" for k, v in env.items()]
+    key = [e for e in entries if e.startswith("GOOGLE_API_KEY=")]
+    evidence("cm038-compose-key", entry=key)
+    assert key == ["GOOGLE_API_KEY=${GOOGLE_API_KEY:-}"]
