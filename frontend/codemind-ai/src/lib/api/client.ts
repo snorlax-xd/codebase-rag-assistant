@@ -1,3 +1,4 @@
+import type { Health } from "@/lib/health";
 import type { IndexStatus } from "@/lib/indexing";
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -121,4 +122,11 @@ export async function getIndexStatus(repoName: string): Promise<IndexStatus> {
   const res = await fetch(`${BASE_URL}/index-status?repo_name=${encodeURIComponent(repoName)}`);
   if (!res.ok) throw await errorFromResponse(res);
   return res.json() as Promise<IndexStatus>;
+}
+
+/** Backend readiness (CM-045): never calls Gemini, safe to poll. */
+export async function getHealth(): Promise<Health> {
+  const res = await fetch(`${BASE_URL}/health`, { cache: "no-store" });
+  if (!res.ok) throw await errorFromResponse(res);
+  return res.json() as Promise<Health>;
 }
