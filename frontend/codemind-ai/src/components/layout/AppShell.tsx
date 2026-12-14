@@ -14,7 +14,6 @@ type AppShellProps = {
   children: React.ReactNode;
   title?: string;
   showBrand?: boolean;
-  showRepoPills?: boolean;
   showContextButton?: boolean;
   showRunAnalysis?: boolean;
   /** RUN ANALYSIS handler (Architecture: rescan the repository, decision D1). */
@@ -32,7 +31,6 @@ export default function AppShell({
   children,
   title,
   showBrand,
-  showRepoPills,
   showContextButton,
   showRunAnalysis,
   onRunAnalysis,
@@ -70,7 +68,6 @@ export default function AppShell({
         <Topbar
           title={title}
           showBrand={showBrand}
-          showRepoPills={showRepoPills}
           showContextButton={showContextButton}
           showRunAnalysis={showRunAnalysis}
           onRunAnalysis={onRunAnalysis}

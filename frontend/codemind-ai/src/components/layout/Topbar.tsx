@@ -25,7 +25,6 @@ import { cn } from "@/lib/utils/cn";
 type TopbarProps = {
   title?: string;
   showBrand?: boolean;
-  showRepoPills?: boolean;
   showContextButton?: boolean;
   showRunAnalysis?: boolean;
   onRunAnalysis?: () => void;
@@ -68,7 +67,6 @@ function loadStoredRepos(): StoredRepo[] {
 export default function Topbar({
   title,
   showBrand = false,
-  showRepoPills = false,
   showContextButton = false,
   showRunAnalysis = false,
   onRunAnalysis,

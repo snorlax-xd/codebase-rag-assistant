@@ -491,7 +491,6 @@ export default function ChatPage() {
   return (
     <AppShell
       title="Code Intelligence Chat"
-      showRepoPills
       showContextButton
       contextOpen={contextOpen}
       onToggleContext={toggleContext}
