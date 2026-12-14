@@ -243,3 +243,47 @@ def test_indexer_embeds_in_batches_of_documents(ws, monkeypatch, captured):
     evidence("cm034-index-batches", batches=captured.batches)
     assert [len(b) for b in captured.batches] == [2, 1] and result["indexed_chunks"] == 3
     assert captured.task_types == {"RETRIEVAL_DOCUMENT"}
+
+
+# ---------------------------------------------------------------- generation client (D3)
+@pytest.mark.parametrize("error,expected", [
+    (genai_error(401), EmbeddingAuthError),
+    (genai_error(400), gemini_errors.GeminiBadRequest),
+    (genai_error(429), gemini_errors.GeminiRateLimited),
+    (genai_error(500), gemini_errors.GeminiUnavailable),
+    (__import__("httpx").ReadTimeout("slow"), gemini_errors.GeminiTimeout),
+    (__import__("httpx").ConnectError("down"), gemini_errors.GeminiUnavailable),
+    (ValueError("odd"), gemini_errors.GeminiBadRequest),
+    (gemini_errors.GeminiTimeout(), gemini_errors.GeminiTimeout),
+])
+def test_generation_errors_are_classified(error, expected):
+    assert type(llm_service._classify(error)) is expected
+
+
+def test_key_rejected_by_message_is_an_auth_error():
+    from google.genai import errors
+    err = errors.ClientError(400, {"error": {"code": 400, "message": "API key not valid. Please pass a valid API key."}})
+    assert isinstance(llm_service._classify(err), EmbeddingAuthError)
+
+
+def test_client_is_built_once_with_the_key_and_timeout(monkeypatch):
+    built = []
+
+    class FakeClient:
+        def __init__(self, api_key, http_options):
+            built.append((api_key, http_options.timeout))
+
+    monkeypatch.setattr(llm_service, "client", None)
+    monkeypatch.setattr(llm_service.genai, "Client", FakeClient)
+    monkeypatch.setenv("GOOGLE_API_KEY", "fake-key-for-client-test-000000")
+    monkeypatch.setenv("GENERATION_TIMEOUT_SECONDS", "12.5")
+    first = llm_service.get_client()
+    assert llm_service.get_client() is first
+    assert built == [("fake-key-for-client-test-000000", 12500)]
+
+
+def test_client_without_key_is_not_configured(monkeypatch):
+    monkeypatch.setattr(llm_service, "client", None)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    with pytest.raises(gemini_errors.GeminiNotConfigured):
+        llm_service.get_client()

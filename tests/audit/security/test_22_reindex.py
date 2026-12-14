@@ -118,3 +118,24 @@ def test_status_lists_skipped_files_with_reasons(ws, client, captured):
     reasons = {x["path"].split("/")[-1]: x["reason"] for x in s["skipped_list"]}
     assert reasons == {"big.md": "too large", "latin1.md": "not UTF-8", ".env": "sensitive file"}
     index_status.clear()
+
+
+def test_pipeline_scan_chunk_embed_store_writes_one_point_per_piece(two_funcs, monkeypatch):
+    """Section D3 (CM-049): the indexing pipeline end to end with only Gemini replaced:
+    scan -> chunk (CM-033) -> embed (fake vectors) -> the real store_embedding -> Qdrant
+    upsert (mock). Each piece becomes one point with its own id, path and line range."""
+    monkeypatch.setattr(repo_service, "embed_texts", lambda texts, task: [[float(len(t))] for t in texts])
+    QDRANT_MOCK.reset_mock(side_effect=True, return_value=True)
+    result = repo_service.index_repository(str(two_funcs))
+    upserts = [c.kwargs for c in QDRANT_MOCK.upsert.call_args_list]
+    QDRANT_MOCK.reset_mock(side_effect=True, return_value=True)
+    points = [p for call in upserts for p in call["points"]]
+    evidence("d3-pipeline", result=result, points=[(p.payload["parsed"], p.id) for p in points])
+    assert {call["collection_name"] for call in upserts} == {qdrant_service.COLLECTION_NAME}
+    assert [p.payload["parsed"]["name"] for p in points] == ["a", "b"]
+    assert [(p.payload["parsed"]["start_line"], p.payload["parsed"]["end_line"]) for p in points] == [(1, 2), (5, 6)]
+    assert all(p.payload["repo_name"] == "twice" and p.payload["path"].replace("\\", "/").endswith("twice/funcs.py")
+               for p in points)
+    assert [p.vector for p in points] == [[float(len("def a():\n    return 1"))], [float(len("def b():\n    return 2"))]]
+    assert len({p.id for p in points}) == 2
+    assert points[0].id == qdrant_service.point_id("twice", points[0].payload["path"], 1, points[0].payload["content"])

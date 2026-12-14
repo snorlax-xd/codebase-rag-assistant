@@ -248,23 +248,23 @@ def index_repository(repo_path: str, on_progress=None):
     for file_index, file_data in enumerate(scanned_files, start=1):
         position = 0  # piece number within the file, part of the point id
         for chunk in file_data.get("chunks", []):  # already sized by the chunker (CM-033)
-            for text_chunk in [chunk["content"]]:
-                if contains_redaction(text_chunk):
-                    # The chunk contained a secret-looking value: never embedded (CM-030).
-                    counts["secret"] += 1
-                    continue
-                position += 1
-                pending.append((text_chunk, {
-                    "file_name": file_data["file_name"],
-                    "language": file_data["language"],
-                    "repo_name": repo_name,
-                    "path": file_data["path"],
-                    "content": text_chunk,
-                    # Piece metadata without the content (it is stored once, above).
-                    "parsed": {k: chunk[k] for k in ("type", "name", "start_line", "end_line")},
-                }, point_id(repo_name, file_data["path"], position, text_chunk)))
-                if len(pending) >= batch_size:
-                    flush()
+            text_chunk = chunk["content"]
+            if contains_redaction(text_chunk):
+                # The chunk contained a secret-looking value: never embedded (CM-030).
+                counts["secret"] += 1
+                continue
+            position += 1
+            pending.append((text_chunk, {
+                "file_name": file_data["file_name"],
+                "language": file_data["language"],
+                "repo_name": repo_name,
+                "path": file_data["path"],
+                "content": text_chunk,
+                # Piece metadata without the content (it is stored once, above).
+                "parsed": {k: chunk[k] for k in ("type", "name", "start_line", "end_line")},
+            }, point_id(repo_name, file_data["path"], position, text_chunk)))
+            if len(pending) >= batch_size:
+                flush()
         report(file_index)
     flush()
     if counts["indexed"] == 0 and counts["skipped"] == 0:
