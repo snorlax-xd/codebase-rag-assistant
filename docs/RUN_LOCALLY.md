@@ -91,12 +91,20 @@ Every backend setting is an environment variable of the backend process, read by
 
 The frontend reads one variable, in `src/lib/config.ts`: `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`). Next.js builds it into the bundle, so restart `next dev` or rebuild after changing it. See `frontend/codemind-ai/.env.example`.
 
-## Security regression tests
+## Tests
+Every check at once, with a pass/fail summary (reports in `C:\cm-local\reports`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File audit\local\test-all.ps1
+```
+
+It runs the backend tests with line coverage, ruff, mypy, the frontend tests with coverage, `tsc`, ESLint, `next build`, pip-audit and npm audit (the last two query the package registries; add `-SkipAudits` to leave them out). The backend tests alone:
 
 ```powershell
 $env:PYTHONDONTWRITEBYTECODE='1'; backend\.venv\Scripts\python.exe -m pytest tests\audit\security -q
 ```
-These tests mock Gemini and Qdrant and make no network calls. Expected failures (xfail) are known, still-open issues; their IDs are listed in `audit/ISSUES.md`.
+
+They replace Gemini and Qdrant and make no network calls; there are no expected failures. With the stack running, `audit\local\smoke.ps1` checks the live API and `audit\local\adversarial.ps1` repeats the cross-site and DNS-rebinding probes.
 
 ## Security model (localhost-only, single user)
 
