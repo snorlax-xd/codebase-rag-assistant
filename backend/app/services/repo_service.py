@@ -12,17 +12,17 @@ from fastapi import HTTPException
 from app.config import get_settings
 from app.errors import new_error_id
 from app.repo_paths import InvalidRepoId, InvalidRepoUrl, parse_github_url, repo_dir, repositories_root
-from app.services.file_service import RepoTooLarge, scan_repo
-from app.services.secret_filter import contains_redaction
 from app.services.embedding_service import DOCUMENT, embed_texts, generate_embedding
+from app.services.file_service import RepoTooLarge, scan_repo
 from app.services.gemini_errors import GeminiBadRequest, GeminiError
 from app.services.qdrant_service import (
     create_collection,
     delete_repo_points,
     point_id,
+    search_similar_chunks,
     store_embedding,
-    search_similar_chunks
 )
+from app.services.secret_filter import contains_redaction
 
 logger = logging.getLogger("app.clone")
 
@@ -225,7 +225,8 @@ def index_repository(repo_path: str, on_progress=None):
         try:
             vectors = embed_texts([text for text, _, _ in batch], DOCUMENT)
             clear_old_points()
-            for (_, payload, pid), vector in zip(batch, vectors):
+            # strict: one vector per text, anything else is a bug and must not be hidden.
+            for (_, payload, pid), vector in zip(batch, vectors, strict=True):
                 store_embedding(payload, vector, point_id=pid)
                 counts["indexed"] += 1
             logger.debug("Indexed %d chunks (total %d)", len(batch), counts["indexed"])

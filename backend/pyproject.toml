@@ -1,0 +1,33 @@
+# Tool configuration only (the backend is not packaged). Run from backend/:
+#   ruff check app        mypy app        (audit/local/test-all.ps1 runs both)
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+src = ["."]
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, import order, bugbear, blind except, pyupgrade, ruff's own rules,
+# no function-local imports, no bare `raise Exception`, no non-string env defaults.
+select = ["E", "F", "W", "I", "B", "BLE", "UP", "RUF", "PLC0415", "TRY002", "PLW1508"]
+
+[tool.ruff.lint.per-file-ignores]
+# main.py configures logging before the app and its routers are imported, on purpose.
+"app/main.py" = ["E402"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
+[tool.mypy]
+python_version = "3.11"
+# app/ and its subfolders are namespace packages rooted here (backend/).
+mypy_path = "."
+explicit_package_bases = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+check_untyped_defs = true
+# Third-party packages without type information (tree-sitter grammars ship none).
+[[tool.mypy.overrides]]
+module = ["tree_sitter_python", "tree_sitter_javascript", "tree_sitter_typescript", "tree_sitter_java"]
+ignore_missing_imports = true

@@ -6,7 +6,7 @@ after a backend restart every repo reads as "unknown" and the UI offers a re-ind
 States: queued -> running -> done | failed.  Never indexed (in this process): unknown.
 """
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from app.logging_setup import redact as _redact
 
@@ -18,7 +18,7 @@ _status: dict[str, dict] = {}
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def redact(text: str) -> str:

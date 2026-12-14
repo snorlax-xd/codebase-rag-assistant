@@ -1,35 +1,32 @@
+import asyncio
 import hmac
 import logging
 import os
-
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query
-from fastapi import HTTPException
-from pathlib import Path
-import asyncio
 import time
+from pathlib import Path
 
-from app.services.repo_service import (
-    clone_repository,
-    refresh_clone,
-    index_repository,
-    format_source,
-    search_repository,
-    executor
-)
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
+
 from app.config import get_settings
-from app.services.file_service import SUPPORTED_EXTENSIONS, RepoTooLarge, scan_repo
-from app.services.imports import extract_imports
-from app.services.secret_filter import IGNORED_DIRECTORIES, redact_secrets, sensitive_reason
-from app.services import index_status
-from app.services.gemini_errors import GeminiError, GeminiTimeout
-from app.services import qdrant_service
-from app.services.qdrant_service import search_similar_chunks
-from app.services.embedding_service import generate_embedding
-from app.services.llm_service import generate_response
 from app.errors import new_error_id
 from app.limits import limited
 from app.repo_paths import InvalidRepoId, InvalidRepoPath, RepoNotFound, repo_dir, resolve_repo_file, validate_repo_id
-
+from app.services import index_status, qdrant_service
+from app.services.embedding_service import generate_embedding
+from app.services.file_service import SUPPORTED_EXTENSIONS, RepoTooLarge, scan_repo
+from app.services.gemini_errors import GeminiError, GeminiTimeout
+from app.services.imports import extract_imports
+from app.services.llm_service import generate_response
+from app.services.qdrant_service import search_similar_chunks
+from app.services.repo_service import (
+    clone_repository,
+    executor,
+    format_source,
+    index_repository,
+    refresh_clone,
+    search_repository,
+)
+from app.services.secret_filter import IGNORED_DIRECTORIES, redact_secrets, sensitive_reason
 
 router = APIRouter()
 logger = logging.getLogger("app.index")
@@ -268,7 +265,7 @@ async def ask_question(
         # The worker stops on its own at the deadline; this is the hard stop for the request.
         result = await asyncio.wait_for(
             loop.run_in_executor(executor, _ask_sync, query, repo_name, deadline), timeout=deadline + 2)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         raise HTTPException(status_code=504, detail=str(GeminiTimeout())) from None
     except GeminiError as error:
         raise HTTPException(status_code=error.status_code, detail=str(error)) from None
@@ -324,7 +321,8 @@ _PUBLIC_SETTINGS = (
     ("Indexing", "Piece size (characters)", "CHUNK_MAX_CHARS", "chunk_max_chars"),
     ("Indexing", "Overlap between windows (lines)", "CHUNK_OVERLAP_LINES", "chunk_overlap_lines"),
     ("Indexing", "Embeddings per request", "EMBEDDING_BATCH_SIZE", "embedding_batch_size"),
-    ("Indexing", "Pause between embedding requests (s)", "EMBEDDING_RATE_LIMIT_SECONDS", "embedding_rate_limit_seconds"),
+    ("Indexing", "Pause between embedding requests (s)", "EMBEDDING_RATE_LIMIT_SECONDS",
+     "embedding_rate_limit_seconds"),
     ("Indexing", "Vector collection", "QDRANT_COLLECTION", "qdrant_collection"),
     ("Time limits", "Answer deadline (s)", "ASK_DEADLINE_SECONDS", "ask_deadline_seconds"),
     ("Time limits", "Generation request timeout (s)", "GENERATION_TIMEOUT_SECONDS", "generation_timeout_seconds"),

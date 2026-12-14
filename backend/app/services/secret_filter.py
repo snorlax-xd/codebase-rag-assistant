@@ -45,7 +45,10 @@ def sensitive_reason(file_name: str) -> str | None:
     return None
 
 
-_NAME = r"[\w.-]*(?:api[_-]?key|apikey|secret|token|passw(?:or)?d|pwd|private[_-]?key|access[_-]?key|client[_-]?secret)[\w.-]*"
+_NAME = (
+    r"[\w.-]*(?:api[_-]?key|apikey|secret|token|passw(?:or)?d|pwd|private[_-]?key"
+    r"|access[_-]?key|client[_-]?secret)[\w.-]*"
+)
 _LITERAL = r"(?=[^\s'\"]*\d)(?!\$\{|\{\{|<)[^\s'\"#()\[\]{},;]{8,}"
 
 # (pattern, group to replace: 0 = whole match, "v" = the value only)

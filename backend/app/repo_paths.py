@@ -42,7 +42,7 @@ class InvalidRepoUrl(ValueError):
 
 
 MAX_ID_LENGTH = 141  # 39 (owner) + 2 + 100 (repo)
-_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,%d}" % (MAX_ID_LENGTH - 1))
+_ID_RE = re.compile(rf"[A-Za-z0-9][A-Za-z0-9._-]{{0,{MAX_ID_LENGTH - 1}}}")
 # GitHub: owner = alphanumerics and single inner hyphens, at most 39; repo = [A-Za-z0-9._-], at most 100.
 _OWNER_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}")
 _REPO_RE = re.compile(r"[A-Za-z0-9._-]{1,100}")

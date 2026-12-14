@@ -12,6 +12,7 @@ import logging
 import random
 import threading
 import time
+from typing import Any
 
 import requests
 
@@ -85,7 +86,7 @@ def _backoff(attempt: int, base: float, cap: float, retry_after: float | None) -
 def _post_batch(texts: list[str], task_type: str, key: str, deadline_seconds: float | None = None) -> list[list[float]]:
     s = get_settings()
     url = f"{s.gemini_base_url}/{s.embedding_model}:batchEmbedContents"
-    payload = {
+    payload: dict[str, Any] = {
         "requests": [
             {"model": s.embedding_model, "content": {"parts": [{"text": t[: s.max_embedding_chars]}]},
              "taskType": task_type}
@@ -93,7 +94,9 @@ def _post_batch(texts: list[str], task_type: str, key: str, deadline_seconds: fl
         ]
     }
     headers = {"Content-Type": "application/json", "x-goog-api-key": key}
-    budget = s.embedding_deadline_seconds if deadline_seconds is None else min(s.embedding_deadline_seconds, deadline_seconds)
+    budget = s.embedding_deadline_seconds
+    if deadline_seconds is not None:
+        budget = min(budget, deadline_seconds)
     deadline = time.monotonic() + budget
     attempt = 0
     while True:
@@ -156,4 +159,4 @@ def generate_embedding(text: str, task_type: str = QUERY, deadline_seconds: floa
     return embed_texts([text], task_type, deadline_seconds)[0]
 
 
-__all__ = ["DOCUMENT", "QUERY", "EmbeddingAuthError", "RETRYABLE", "embed_texts", "generate_embedding"]
+__all__ = ["DOCUMENT", "QUERY", "RETRYABLE", "EmbeddingAuthError", "embed_texts", "generate_embedding"]

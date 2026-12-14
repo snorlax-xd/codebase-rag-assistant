@@ -4,7 +4,6 @@ import secrets
 import time
 
 import httpx
-
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
@@ -20,7 +19,6 @@ from app.services.gemini_errors import (
     GeminiTimeout,
     GeminiUnavailable,
 )
-
 
 # ======================================================
 # CONFIG
@@ -158,7 +156,7 @@ def generate_response(
             answer = response.text.strip()
             logger.info("Gemini answer generated (%d chars)", len(answer))
             return answer
-        except Exception as raw:  # noqa: BLE001 - classified below, never swallowed
+        except Exception as raw:
             error = _classify(raw)
             logger.warning("Gemini generation attempt %d/%d failed: %s", attempt, attempts, type(error).__name__)
             if not isinstance(error, RETRYABLE) or attempt == attempts:

@@ -148,7 +148,7 @@ def scan_repo(repo_path: str, display_root: str | None = None, read_content: boo
                 result.files.append(file_data)
                 continue
             try:
-                with open(entry.path, "r", encoding="utf-8-sig") as source_file:
+                with open(entry.path, encoding="utf-8-sig") as source_file:
                     source_code = source_file.read()
             except UnicodeDecodeError:
                 file_data["chunks"] = []

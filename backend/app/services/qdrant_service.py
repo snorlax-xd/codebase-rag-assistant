@@ -1,8 +1,8 @@
-from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, FieldCondition, Filter, FilterSelector, MatchValue, VectorParams
-from qdrant_client.models import PointStruct
 import hashlib
 import uuid
+
+from qdrant_client import QdrantClient
+from qdrant_client.models import Distance, FieldCondition, Filter, FilterSelector, MatchValue, PointStruct, VectorParams
 
 from app.config import get_settings
 

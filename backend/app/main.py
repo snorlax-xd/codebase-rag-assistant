@@ -2,13 +2,14 @@ from app.logging_setup import configure_logging
 
 configure_logging()
 
-from fastapi import FastAPI  # noqa: E402
-from app.api.repo_api import router as repo_router  # noqa: E402
-from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
-from starlette.middleware.trustedhost import TrustedHostMiddleware  # noqa: E402
-from app.security import OriginCheckMiddleware, allowed_hosts, cors_origins  # noqa: E402
-from app.errors import UnhandledErrorMiddleware  # noqa: E402
-from app.config import get_settings  # noqa: E402
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from app.api.repo_api import router as repo_router
+from app.config import get_settings
+from app.errors import UnhandledErrorMiddleware
+from app.security import OriginCheckMiddleware, allowed_hosts, cors_origins
 
 # API docs are off unless explicitly enabled (CM-044): they describe every route to anyone
 # who can reach the port.
