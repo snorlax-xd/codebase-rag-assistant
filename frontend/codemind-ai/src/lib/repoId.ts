@@ -91,3 +91,34 @@ export function setActiveRepo(id: string | null): void {
   localStorage.setItem(ACTIVE_REPO_KEY, checked.id);
   window.dispatchEvent(new CustomEvent<string>(ACTIVE_REPO_EVENT, { detail: checked.id }));
 }
+
+// ── Repository URLs (CM-023, CM-087) ─────────────────────────────────────────
+// Same rule as backend repo_paths.parse_github_url: https://github.com/<owner>/<repo>[.git][/]
+// only. GitLab, SSH (git@github.com:...), other hosts, ports, credentials, queries and
+// percent-encoding are rejected before any request is sent.
+
+export const GITHUB_URL_HINT = "Only https://github.com/<owner>/<repo> URLs are supported.";
+
+const OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
+const REPO_RE = /^[A-Za-z0-9._-]{1,100}$/;
+
+export type CheckedUrl = { ok: true; url: string } | { ok: false; message: string };
+
+/** Validate a GitHub https URL; `url` is the canonical form stored with the repository. */
+export function checkGithubUrl(input: string): CheckedUrl {
+  const url = input.trim();
+  if (!url || /[^\x21-\x7E]/.test(url) || /[%\\?#@ ]/.test(url)) return { ok: false, message: GITHUB_URL_HINT };
+  const match = /^https:\/\/github\.com(\/[^/]*\/[^/]*)\/?$/.exec(url);
+  if (!match) return { ok: false, message: GITHUB_URL_HINT };
+  const [, owner, rawName] = match[1].split("/");
+  const name = rawName.endsWith(".git") ? rawName.slice(0, -4) : rawName;
+  if (!OWNER_RE.test(owner) || !REPO_RE.test(name) || name === "." || name === ".." || name.endsWith(".")) {
+    return { ok: false, message: GITHUB_URL_HINT };
+  }
+  return { ok: true, url: `https://github.com/${owner}/${name}` };
+}
+
+/** Stored URLs from before CM-086 lack the scheme ("github.com/o/r"); show them with it. */
+export function withScheme(url: string): string {
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(url) || !url ? url : `https://${url}`;
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ElementType } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -25,7 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { cloneRepo, getIndexStatus, indexRepo } from "@/lib/api/client";
 import { INDEX_POLL_MS, repoViewFromStatus } from "@/lib/indexing";
-import { isValidRepoId } from "@/lib/repoId";
+import { checkGithubUrl, GITHUB_URL_HINT, isValidRepoId, withScheme } from "@/lib/repoId";
 
 type RepoStatus = "synced" | "indexing" | "error" | "cloning";
 
@@ -89,7 +89,7 @@ function loadRepos(): Repo[] {
             icon: Terminal,
           }
         : { ...repo, icon: Terminal }
-    );
+    ).map((repo) => ({ ...repo, url: withScheme(repo.url) })); // CM-086: older entries lack the scheme
   } catch {
     localStorage.removeItem(STORAGE_KEY);
     return [];
@@ -109,14 +109,6 @@ function saveRepos(repos: Repo[]) {
 
     localStorage.setItem(STORAGE_KEY, JSON.stringify(serializable));
   } catch {}
-}
-
-function isValidGitUrl(url: string): boolean {
-  return (
-    url.startsWith("https://github.com/") ||
-    url.startsWith("https://gitlab.com/") ||
-    url.startsWith("git@github.com:")
-  );
 }
 
 export default function RepositoriesPage() {
@@ -141,6 +133,8 @@ export default function RepositoriesPage() {
   >("idle");
   const [modalError, setModalError] = useState<string | null>(null);
   const [reIndexing, setReIndexing] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
 
   const filteredRepos = repos.filter(
     (repo) =>
@@ -211,6 +205,7 @@ export default function RepositoriesPage() {
   };
 
   const openModal = () => {
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setModalOpen(true);
     setRepoUrl("");
     setUrlError(null);
@@ -218,19 +213,67 @@ export default function RepositoriesPage() {
     setModalError(null);
   };
 
-  const closeModal = () => {
-    if (modalStep === "cloning" || modalStep === "indexing") return;
+  const busy = modalStep === "cloning" || modalStep === "indexing";
+
+  const closeModal = useCallback(() => {
+    if (busy) return;
     setModalOpen(false);
-  };
+    // Focus goes back to the control that opened the dialog (CM-087).
+    queueMicrotask(() => openerRef.current?.focus());
+  }, [busy]);
+
+  // Dialog keyboard handling (CM-087): Escape closes it (unless a clone is running) and Tab
+  // stays inside it while it is open.
+  useEffect(() => {
+    if (!modalOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeModal();
+        return;
+      }
+      if (event.key !== "Tab" || !dialogRef.current) return;
+      const focusable = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
+        )
+      );
+      if (focusable.length === 0) {
+        event.preventDefault();
+        dialogRef.current.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const inside = dialogRef.current.contains(document.activeElement);
+      if (event.shiftKey && (document.activeElement === first || !inside)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !inside)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [modalOpen, closeModal]);
+
+  // Keep focus in the dialog when its content changes (idle -> cloning -> done/error).
+  useEffect(() => {
+    if (modalOpen && dialogRef.current && !dialogRef.current.contains(document.activeElement)) {
+      dialogRef.current.focus();
+    }
+  }, [modalOpen, modalStep]);
 
   const handleAddRepo = async () => {
-    const url = repoUrl.trim();
-    if (!url) return;
-
-    if (!isValidGitUrl(url)) {
-      setUrlError("Please enter a valid GitHub or GitLab HTTPS URL.");
+    if (!repoUrl.trim()) return;
+    const checked = checkGithubUrl(repoUrl);
+    if (!checked.ok) {
+      setUrlError(checked.message);
       return;
     }
+    // Stored and shown with its scheme (CM-086).
+    const url = checked.url;
 
     setUrlError(null);
     setModalStep("cloning");
@@ -254,7 +297,7 @@ export default function RepositoriesPage() {
     // poll cannot pick up the result of an earlier run.
     const newRepo: Repo = {
       name: repoName,
-      url: url.replace("https://", ""),
+      url,
       status: "cloning",
       lastSync: "Starting...",
       icon: Terminal,
@@ -267,6 +310,7 @@ export default function RepositoriesPage() {
             repo.name === repoName
               ? {
                   ...repo,
+                  url,
                   status: "cloning" as RepoStatus,
                   lastSync: "Starting...",
                   error: undefined,
@@ -497,8 +541,8 @@ export default function RepositoriesPage() {
           </h3>
 
           <p className="mt-2 max-w-md text-sm text-on-surface-variant">
-            Increase CodeMind intelligence by indexing more projects. Supports
-            GitHub, GitLab, and local SSH remotes.
+            Add a public GitHub repository by its https://github.com/&lt;owner&gt;/&lt;repo&gt;
+            URL. It is cloned to this machine and indexed for Chat and Files.
           </p>
         </Card>
 
@@ -526,18 +570,25 @@ export default function RepositoriesPage() {
             }}
           >
             <motion.div
+              ref={dialogRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="add-repo-title"
+              aria-describedby="add-repo-description"
+              aria-busy={busy}
+              tabIndex={-1}
               initial={{ opacity: 0, scale: 0.95, y: 8 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 8 }}
-              className="w-full max-w-md rounded-2xl border border-outline-variant bg-surface-container-low p-6 shadow-2xl"
+              className="w-full max-w-md rounded-2xl border border-outline-variant bg-surface-container-low p-6 shadow-2xl outline-none"
             >
               <div className="mb-6 flex items-center justify-between">
                 <div>
-                  <h2 className="text-lg font-bold text-on-surface">
+                  <h2 id="add-repo-title" className="text-lg font-bold text-on-surface">
                     Add Repository
                   </h2>
-                  <p className="mt-1 text-sm text-on-surface-variant">
-                    Enter a GitHub or GitLab HTTPS URL.
+                  <p id="add-repo-description" className="mt-1 text-sm text-on-surface-variant">
+                    {GITHUB_URL_HINT}
                   </p>
                 </div>
 
@@ -545,6 +596,7 @@ export default function RepositoriesPage() {
                   <button
                     type="button"
                     onClick={closeModal}
+                    aria-label="Close"
                     className="rounded-lg p-1.5 text-on-surface-variant hover:bg-surface-variant"
                   >
                     <X size={18} />
@@ -555,10 +607,15 @@ export default function RepositoriesPage() {
               {modalStep === "idle" && (
                 <>
                   <div className="mb-4">
-                    <label className="mb-1.5 block text-sm font-medium text-on-surface">
+                    <label htmlFor="add-repo-url" className="mb-1.5 block text-sm font-medium text-on-surface">
                       Repository URL
                     </label>
                     <Input
+                      id="add-repo-url"
+                      type="url"
+                      inputMode="url"
+                      aria-invalid={urlError ? true : undefined}
+                      aria-describedby={urlError ? "add-repo-url-error" : undefined}
                       placeholder="https://github.com/owner/repo"
                       value={repoUrl}
                       onChange={(event) => {
@@ -571,7 +628,9 @@ export default function RepositoriesPage() {
                       autoFocus
                     />
                     {urlError && (
-                      <p className="mt-1.5 text-xs text-tertiary">{urlError}</p>
+                      <p id="add-repo-url-error" role="alert" className="mt-1.5 text-xs text-tertiary">
+                        {urlError}
+                      </p>
                     )}
                   </div>
 
@@ -602,7 +661,7 @@ export default function RepositoriesPage() {
                   <p className="text-sm font-medium text-on-surface">
                     Cloning repository...
                   </p>
-                  <p className="text-xs text-on-surface-variant">{repoUrl}</p>
+                  <p className="text-xs text-on-surface-variant">{checkGithubUrl(repoUrl).ok ? repoUrl.trim() : ""}</p>
                 </div>
               )}
 

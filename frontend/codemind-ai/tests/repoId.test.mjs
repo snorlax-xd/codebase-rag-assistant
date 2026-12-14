@@ -44,3 +44,33 @@ test("checkRepoId: unknown or invalid values are ignored with a message", () => 
   const long = checkRepoId("x".repeat(500), known);
   assert.ok(long.rejected.length < 200, "message truncates the value");
 });
+
+// CM-023 / CM-087: the browser accepts exactly the URLs the backend accepts.
+import { GITHUB_URL_HINT, checkGithubUrl, withScheme } from "../src/lib/repoId.ts";
+
+test("GitHub https URLs are accepted and canonicalised", () => {
+  for (const [input, url] of [
+    ["https://github.com/octo/repo", "https://github.com/octo/repo"],
+    ["https://github.com/octo/repo.git", "https://github.com/octo/repo"],
+    ["  https://github.com/octo-cat/my.repo_1/  ", "https://github.com/octo-cat/my.repo_1"],
+  ]) {
+    assert.deepEqual(checkGithubUrl(input), { ok: true, url }, input);
+  }
+});
+
+test("GitLab, SSH, other hosts and tricky URLs are rejected with the backend's message", () => {
+  for (const input of [
+    "https://gitlab.com/octo/repo", "git@github.com:octo/repo.git", "http://github.com/octo/repo",
+    "https://github.com/octo", "https://github.com/octo/repo/tree/main", "https://user@github.com/o/r",
+    "https://github.com:443/o/r", "https://github.com/o/r?x=1", "https://github.com/o/r%2e", "https://github.com/-o/r",
+    "https://github.com/o/..", "https://github.com/o/r.", "github.com/o/r", "", "https://github.com/o/ré",
+  ]) {
+    assert.deepEqual(checkGithubUrl(input), { ok: false, message: GITHUB_URL_HINT }, JSON.stringify(input));
+  }
+});
+
+test("URLs stored without a scheme are shown with https:// (CM-086)", () => {
+  assert.equal(withScheme("github.com/o/r"), "https://github.com/o/r");
+  assert.equal(withScheme("https://github.com/o/r"), "https://github.com/o/r");
+  assert.equal(withScheme(""), "");
+});
