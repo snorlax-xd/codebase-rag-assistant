@@ -6,8 +6,3 @@ export type NavItem = {
   description: string;
   icon: LucideIcon;
 };
-
-export type BreadcrumbItem = {
-  label: string;
-  href?: string;
-};
