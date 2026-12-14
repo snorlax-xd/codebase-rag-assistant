@@ -11,6 +11,8 @@ import logging
 import os
 import re
 
+from app.config import get_settings
+
 SECRET_ENV_VARS = ("GOOGLE_API_KEY", "QDRANT_API_KEY", "ADMIN_TOKEN", "CM_REAL_KEY")
 _KEY_QUERY = re.compile(r"(key=)[^&\s'\"]+", re.IGNORECASE)
 _KEY_HEADER = re.compile(r"(x-goog-api-key['\"]?\s*[:=]\s*['\"]?)[^'\"\s,}]+", re.IGNORECASE)
@@ -52,7 +54,7 @@ def configure_logging() -> None:
     handler.setFormatter(RedactingFormatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
     handler._codemind = True  # type: ignore[attr-defined]
     root.addHandler(handler)
-    root.setLevel(os.getenv("LOG_LEVEL", "INFO").upper())
+    root.setLevel(get_settings().log_level)
     # uvicorn's loggers have their own handlers and formatters (with custom fields such
     # as %(levelprefix)s): wrap them so their output is redacted too.
     for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):

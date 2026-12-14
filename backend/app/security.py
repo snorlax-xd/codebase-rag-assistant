@@ -1,22 +1,15 @@
 """Localhost-only request policy: allowed CORS origins, Host headers and cross-site writes.
 
-Values come from environment variables (comma-separated) and are read when the app is built.
+Values come from config.py (CORS_ORIGINS, ALLOWED_HOSTS) and are read when the app is built.
 """
-import os
-
 from starlette.responses import PlainTextResponse
 
-DEFAULT_CORS_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000"
-DEFAULT_ALLOWED_HOSTS = "localhost,127.0.0.1"
-
-
-def _csv_env(name: str, default: str) -> list[str]:
-    return [item.strip().rstrip("/") for item in os.getenv(name, default).split(",") if item.strip()]
+from app.config import get_settings
 
 
 def cors_origins() -> list[str]:
     """Origins allowed by CORS. Env: CORS_ORIGINS."""
-    return _csv_env("CORS_ORIGINS", DEFAULT_CORS_ORIGINS)
+    return list(get_settings().cors_origins)
 
 
 def allowed_hosts() -> list[str]:
@@ -24,7 +17,7 @@ def allowed_hosts() -> list[str]:
 
     Rejecting other Host values blocks DNS-rebinding pages from reaching the API.
     """
-    return _csv_env("ALLOWED_HOSTS", DEFAULT_ALLOWED_HOSTS)
+    return list(get_settings().allowed_hosts)
 
 
 class OriginCheckMiddleware:

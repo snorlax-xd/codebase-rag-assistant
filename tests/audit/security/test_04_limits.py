@@ -7,6 +7,8 @@ import pytest
 
 from conftest import BACKEND, evidence, file_service, repo_service
 
+from app.config import get_settings
+
 
 def test_clone_runs_with_a_timeout_and_without_gitpython_clone_from():
     """CM-005 (was a context test on 334fd2b: Repo.clone_from(url, path, depth=1) with no
@@ -74,7 +76,7 @@ def test_per_file_size_cap_exists(ws):
     (repo / "edge.md").write_bytes(b"z" * 250_000)
     files = {f["file_name"]: f for f in file_service.scan_repository(str(repo))}
     evidence("per-file-cap", big_has_content="content" in files["big.md"],
-             edge_has_content="content" in files["edge.md"], limit=file_service.MAX_TEXT_FILE_BYTES)
+             edge_has_content="content" in files["edge.md"], limit=get_settings().max_text_file_bytes)
     assert "content" not in files["big.md"] and "content" in files["edge.md"]
 
 

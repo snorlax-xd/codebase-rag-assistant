@@ -16,7 +16,6 @@ IGNORE_DIRECTORIES = {
     "venv"
 }
 
-MAX_TEXT_FILE_BYTES = 250_000
 
 SUPPORTED_EXTENSIONS = {
     ".py": "Python",

@@ -38,17 +38,18 @@ class Settings:
     """
 
     def __init__(self) -> None:
-        self.app_name = os.getenv("APP_NAME", "Codebase RAG Backend")
         # Resolved against the backend's working directory at use time (repo_paths).
         self.repositories_path = os.getenv("REPOSITORIES_PATH", "repositories")
-        self.cors_origins = _csv_env(
-            "CORS_ORIGINS",
-            "http://localhost:3000,https://codebase-rag-assistant.vercel.app",
-        )
-        self.cors_origin_regex = os.getenv(
-            "CORS_ORIGIN_REGEX",
-            r"https://.*\.vercel\.app",
-        )
+        # Localhost-only request policy (CM-011, CM-073, CM-074): the UI origins allowed by
+        # CORS and the Origin check, and the Host header values the backend answers to.
+        self.cors_origins = [o.rstrip("/") for o in _csv_env("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")]
+        self.allowed_hosts = _csv_env("ALLOWED_HOSTS", "localhost,127.0.0.1")
+        # API docs (/docs, /redoc, /openapi.json) only when ENABLE_DOCS=1 (CM-044).
+        self.enable_docs = os.getenv("ENABLE_DOCS") == "1"
+        self.log_level = os.getenv("LOG_LEVEL", "INFO").upper()
+        # Secrets: never logged (logging_setup redacts them) and never returned by /config.
+        self.admin_token = os.getenv("ADMIN_TOKEN") or ""
+        self.qdrant_api_key = os.getenv("QDRANT_API_KEY") or None
 
         self.qdrant_host = os.getenv("QDRANT_HOST", "localhost")
         self.qdrant_port = _int_env("QDRANT_PORT", 6333)

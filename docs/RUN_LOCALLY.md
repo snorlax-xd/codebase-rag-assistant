@@ -41,21 +41,47 @@ $s = Read-Host 'Gemini key' -AsSecureString; $env:CM_REAL_KEY = [Runtime.Interop
 Without `CM_REAL_KEY`, the backend starts with a dummy key. The UI loads, but any call that reaches Gemini (indexing, search, ask) fails. Never put the key in a file that is committed. `backend/.env.example` lists the variable names with placeholders only.
 
 ## Configuration
-These are optional environment variables for the backend process (see `backend/.env.example`):
+Every backend setting is an environment variable of the backend process, read by `backend/app/config.py` (template with all of them: `backend/.env.example`). The Settings page shows the values in effect (`GET /config`, secrets excluded). Change a value, then restart the backend.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Browser origins allowed to call the API. POST/DELETE requests with any other `Origin` are rejected with 403 |
-| `ALLOWED_HOSTS` | `localhost,127.0.0.1` | `Host` header values the backend answers to. Any other value gets 400 |
-| `QDRANT_HOST` / `QDRANT_PORT` | `localhost` / `6333` | Qdrant location |
-| `ASK_MAX_CONCURRENT` / `ASK_PER_MINUTE` | `2` / `30` | Request limits for `/ask` (429 with `Retry-After` when exceeded; `0` disables a cap). |
+| **Gemini** | | |
+| `GOOGLE_API_KEY` | unset | Gemini API key (`start-all.ps1` passes `$env:CM_REAL_KEY` or a dummy). Unset: the backend starts, `/health` says so, indexing/search/chat answer 503. |
+| `GEMINI_GENERATION_MODEL` / `GEMINI_EMBEDDING_MODEL` | `gemini-2.5-flash` / `models/gemini-embedding-001` | Models used for answers and for embeddings. |
+| `GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta` | Gemini REST endpoint for embeddings. |
+| `EMBEDDING_DIM` | `3072` | Vector size of a new collection; must match the embedding model. |
+| **Qdrant** | | |
+| `QDRANT_HOST` / `QDRANT_PORT` | `localhost` / `6333` | Qdrant location. |
+| `QDRANT_COLLECTION` | `codebase_chunks` | Collection holding every repository's pieces. |
+| `QDRANT_API_KEY` | set by `start-all.ps1` | Qdrant API key. `start-all.ps1` creates 256 random bits once in `C:\cm-local\qdrant-api-key.txt` (readable only by your user, never in the repository, never printed) and gives it to Qdrant (`QDRANT__SERVICE__API_KEY`) and to the backend. Delete the file to rotate the key (then restart). |
+| **Request policy** | | |
+| `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Browser origins allowed to call the API. Requests with any other `Origin` are rejected with 403. |
+| `ALLOWED_HOSTS` | `localhost,127.0.0.1` | `Host` header values the backend answers to. Any other value gets 400 (DNS rebinding). |
+| `ENABLE_DOCS` | unset | Set to `1` to serve `/docs`, `/redoc` and `/openapi.json`. |
+| `ADMIN_TOKEN` | unset | Required in the `X-Admin-Token` header by `DELETE /delete-collection` (drops every indexed piece). Unset = the endpoint always answers 403. |
+| `LOG_LEVEL` | `INFO` | Backend log level (secrets are redacted from every log line). |
+| **Repositories** | | |
+| `REPOSITORIES_PATH` | `repositories` | Folder for clones, relative to the backend's working directory. |
+| `GIT_CLONE_TIMEOUT_SECONDS` | `120` | Clone and refresh time limit; the git process tree is killed after it. |
+| `MAX_SCAN_FILES` / `MAX_REPO_BYTES` / `MAX_TEXT_FILE_BYTES` / `MAX_SCAN_DEPTH` | `5000` / `50000000` / `250000` / `20` | Repository limits, checked after clone and on every scan; bigger files are skipped and listed. |
+| `IGNORE_DIRECTORIES` | `.git,node_modules,__pycache__,venv,.venv,dist,build,.next,coverage` | Folders never scanned. |
+| **Indexing** | | |
+| `CHUNK_MAX_CHARS` / `CHUNK_OVERLAP_LINES` | `2000` / `2` | Piece size and lines shared by consecutive windows. Re-index after changing. |
+| `EMBEDDING_BATCH_SIZE` / `EMBEDDING_RATE_LIMIT_SECONDS` / `EMBEDDING_TIMEOUT_SECONDS` | `50` / `0` / `60` | Texts per `batchEmbedContents` call, pause between calls, per-call timeout. |
+| `EMBEDDING_RETRY_ATTEMPTS` / `EMBEDDING_BACKOFF_BASE_SECONDS` / `EMBEDDING_BACKOFF_CAP_SECONDS` / `EMBEDDING_DEADLINE_SECONDS` | `5` / `1.0` / `20.0` / `90` | Retries on 429, 5xx and network errors only: attempts, capped jittered backoff, overall deadline. |
+| `MAX_EMBEDDING_CHARS` | `8000` | Longest text sent for one embedding. |
+| `INDEX_WORKERS` | `4` | Threads for indexing and blocking Gemini calls. |
+| **Retrieval and answers** | | |
+| `SEARCH_LIMIT` / `SEARCH_SCORE_THRESHOLD` | `5` / `0` | Pieces per question; minimum similarity (`0` = none). |
+| `MAX_CONTEXT_CHARS` | `12000` | Characters of retrieved code in one prompt; an oversized piece is skipped. |
+| `GENERATION_TIMEOUT_SECONDS` / `GENERATION_MAX_RETRIES` / `GENERATION_MAX_OUTPUT_TOKENS` | `30` / `3` / `1024` | Answer request timeout, retries (429/5xx/timeouts only), answer length. |
+| `ASK_DEADLINE_SECONDS` | `40` | Overall budget of one `/ask`; kept below the UI's 45 s so the backend answers 504 first. |
+| **Request limits** | | |
+| `ASK_MAX_CONCURRENT` / `ASK_PER_MINUTE` | `2` / `30` | Limits for `/ask` (429 with `Retry-After`; `0` disables a cap). |
 | `SEARCH_MAX_CONCURRENT` / `SEARCH_PER_MINUTE` | `2` / `30` | Same for `/search`. |
 | `CLONE_MAX_CONCURRENT` / `CLONE_PER_MINUTE` | `1` / `10` | Same for `/clone-repo`. Indexing always runs one job at a time (409 otherwise). |
-| `ADMIN_TOKEN` | unset | Required in the `X-Admin-Token` header by `DELETE /delete-collection` (drops every indexed chunk). Unset = the endpoint always answers 403. |
-| `ENABLE_DOCS` | unset | Set to `1` to serve `/docs`, `/redoc` and `/openapi.json` (off by default). |
-| `QDRANT_API_KEY` | set by `start-all.ps1` | Qdrant API key. `start-all.ps1` creates 256 random bits once in `C:\cm-local\qdrant-api-key.txt` (readable only by your user, never in the repository, never printed) and gives it to Qdrant (`QDRANT__SERVICE__API_KEY`) and to the backend. Delete the file to rotate the key (then restart). |
 
-The frontend reads `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`). See `frontend/codemind-ai/.env.example`.
+The frontend reads one variable, in `src/lib/config.ts`: `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`). Next.js builds it into the bundle, so restart `next dev` or rebuild after changing it. See `frontend/codemind-ai/.env.example`.
 
 ## Security regression tests
 

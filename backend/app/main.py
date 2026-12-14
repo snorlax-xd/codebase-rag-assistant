@@ -8,12 +8,11 @@ from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from starlette.middleware.trustedhost import TrustedHostMiddleware  # noqa: E402
 from app.security import OriginCheckMiddleware, allowed_hosts, cors_origins  # noqa: E402
 from app.errors import UnhandledErrorMiddleware  # noqa: E402
-
-import os  # noqa: E402
+from app.config import get_settings  # noqa: E402
 
 # API docs are off unless explicitly enabled (CM-044): they describe every route to anyone
 # who can reach the port.
-_DOCS = os.getenv("ENABLE_DOCS") == "1"
+_DOCS = get_settings().enable_docs
 app = FastAPI(
     docs_url="/docs" if _DOCS else None,
     redoc_url="/redoc" if _DOCS else None,

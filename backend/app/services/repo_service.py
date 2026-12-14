@@ -26,7 +26,8 @@ from app.services.qdrant_service import (
 
 logger = logging.getLogger("app.clone")
 
-executor = ThreadPoolExecutor(max_workers=4)
+# INDEX_WORKERS threads run indexing jobs and blocking Gemini calls off the event loop.
+executor = ThreadPoolExecutor(max_workers=max(1, get_settings().index_workers))
 
 # Never handed to git (defence in depth; the URL is validated before git runs).
 _SECRET_ENV = ("GOOGLE_API_KEY", "QDRANT_API_KEY", "ADMIN_TOKEN", "CM_REAL_KEY")

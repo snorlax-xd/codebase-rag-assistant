@@ -22,6 +22,7 @@ ENV_KEYS = ("CORS_ORIGINS", "ALLOWED_HOSTS")
 @pytest.fixture
 def make_client():
     import app.main as main_mod
+    from app.config import get_settings
     saved = {k: os.environ.get(k) for k in ENV_KEYS}
     clients = []
 
@@ -29,6 +30,7 @@ def make_client():
         for k in ENV_KEYS:
             os.environ.pop(k, None)
         os.environ.update(env)
+        get_settings.cache_clear()  # the app reads config.py when it is built
         mod = importlib.reload(main_mod)
         c = TestClient(mod.app, base_url=BASE, raise_server_exceptions=False)
         clients.append(c)
@@ -42,6 +44,7 @@ def make_client():
             os.environ.pop(k, None)
         else:
             os.environ[k] = v
+    get_settings.cache_clear()
     importlib.reload(main_mod)
 
 

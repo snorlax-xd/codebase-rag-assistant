@@ -107,3 +107,18 @@ def test_compose_passes_the_gemini_key_from_the_environment():
     key = [e for e in entries if e.startswith("GOOGLE_API_KEY=")]
     evidence("cm038-compose-key", entry=key)
     assert key == ["GOOGLE_API_KEY=${GOOGLE_API_KEY:-}"]
+
+
+def _config_env_names():
+    src = (ROOT / "backend/app/config.py").read_text(encoding="utf-8")
+    return sorted(set(re.findall(r'(?:_int_env|_float_env|_csv_env|os\.getenv)\(\s*"([A-Z0-9_]+)"', src)))
+
+
+@pytest.mark.parametrize("doc", ["backend/.env.example", "docs/RUN_LOCALLY.md"])
+def test_every_backend_setting_is_documented(doc):
+    """CM-015: every variable config.py reads is listed in .env.example and RUN_LOCALLY.md."""
+    names = _config_env_names()
+    text = (ROOT / doc).read_text(encoding="utf-8")
+    missing = [n for n in names if not re.search(rf"\b{n}\b", text)]
+    evidence(f"cm015-doc-{Path(doc).name}", total=len(names), missing=missing)
+    assert len(names) > 30 and missing == []

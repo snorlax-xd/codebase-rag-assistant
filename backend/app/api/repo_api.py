@@ -279,7 +279,7 @@ async def ask_question(
 def delete_collection(x_admin_token: str | None = Header(default=None)):
     """Drop every indexed chunk. Requires X-Admin-Token == ADMIN_TOKEN (CM-002); refused
     when ADMIN_TOKEN is not set. /create-collection was removed: indexing creates it."""
-    expected = os.getenv("ADMIN_TOKEN") or ""
+    expected = get_settings().admin_token
     if not expected or not x_admin_token or not hmac.compare_digest(x_admin_token.encode(), expected.encode()):
         raise HTTPException(status_code=403, detail="Admin token required.")
     qdrant_service.client.delete_collection(qdrant_service.COLLECTION_NAME)

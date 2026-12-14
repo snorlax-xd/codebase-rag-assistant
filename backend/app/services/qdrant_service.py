@@ -5,28 +5,29 @@ import hashlib
 import uuid
 
 from app.config import get_settings
-import os
 
 
 def _make_client() -> QdrantClient:
     """Qdrant client for the local server (CM-052).
 
-    QDRANT_API_KEY is sent with every request when set (start-all.ps1 sets it). https=False
-    is explicit: qdrant-client switches to https whenever an api_key is given, and the
-    local server listens on plain http on 127.0.0.1.
+    QDRANT_HOST, QDRANT_PORT and QDRANT_API_KEY come from config.py; the key is sent with
+    every request when set (start-all.ps1 sets it). https=False is explicit: qdrant-client
+    switches to https whenever an api_key is given, and the local server listens on plain
+    http on 127.0.0.1.
     """
+    settings = get_settings()
     return QdrantClient(
-        host=os.getenv("QDRANT_HOST", "localhost"),
-        port=int(os.getenv("QDRANT_PORT", "6333")),
-        api_key=os.getenv("QDRANT_API_KEY") or None,
+        host=settings.qdrant_host,
+        port=settings.qdrant_port,
+        api_key=settings.qdrant_api_key,
         https=False,
     )
 
 
 client = _make_client()
 
-COLLECTION_NAME = "codebase_chunks"
-EMBEDDING_DIM = 3072
+# QDRANT_COLLECTION, fixed for the life of the process (the test harness swaps it).
+COLLECTION_NAME = get_settings().qdrant_collection
 
 def create_collection():
     """Create the collection if it does not exist yet (idempotent; called before indexing)."""
@@ -34,7 +35,7 @@ def create_collection():
         client.create_collection(
             collection_name=COLLECTION_NAME,
             vectors_config=VectorParams(
-                size=EMBEDDING_DIM,
+                size=get_settings().embedding_dim,
                 distance=Distance.COSINE
             )
         )

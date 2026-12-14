@@ -13,6 +13,7 @@ from conftest import QDRANT_MOCK, evidence
 def app_with_env():
     """Rebuild app.main with the given environment (the app reads it at import)."""
     import app.main as main_mod
+    from app.config import get_settings
     keys = ("ENABLE_DOCS",)
     saved = {k: os.environ.get(k) for k in keys}
 
@@ -20,11 +21,13 @@ def app_with_env():
         for k in keys:
             os.environ.pop(k, None)
         os.environ.update(env)
+        get_settings.cache_clear()  # the app reads config.py when it is built
         return TestClient(importlib.reload(main_mod).app, base_url="http://localhost", raise_server_exceptions=False)
 
     yield _make
     for k, v in saved.items():
         os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    get_settings.cache_clear()
     importlib.reload(main_mod)
 
 
