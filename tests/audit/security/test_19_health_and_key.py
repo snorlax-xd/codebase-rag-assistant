@@ -88,3 +88,26 @@ def test_health_is_degraded_without_a_key(no_key, client):
     body = client.get("/health").json()
     assert body["status"] == "degraded" and body["gemini"]["key_configured"] is False
     assert "GOOGLE_API_KEY" in " ".join(body["problems"])
+
+
+def test_config_lists_effective_settings_without_secrets(client, monkeypatch):
+    """Decision D3 / CM-056: the Settings page shows the backend's real settings, read-only.
+    The allow-list never includes keys, tokens or URLs."""
+    monkeypatch.setenv("GOOGLE_API_KEY", "AIzaFAKE-config-test-key-0000000000000")
+    monkeypatch.setenv("ADMIN_TOKEN", "fake-admin-token-config-test")
+    monkeypatch.setenv("QDRANT_API_KEY", "fake-qdrant-key-config-test")
+    monkeypatch.setenv("SEARCH_LIMIT", "7")
+    monkeypatch.setenv("CHUNK_MAX_CHARS", "1500")
+    from app.config import get_settings
+    get_settings.cache_clear()
+    response = client.get("/config")
+    assert response.status_code == 200
+    body = response.json()
+    text = response.text
+    for secret in ("AIzaFAKE", "fake-admin-token", "fake-qdrant-key", "googleapis.com"):
+        assert secret not in text
+    values = {item["env"]: item["value"] for item in body["settings"]}
+    evidence("d3-config", keys=sorted(values), key_configured=body["gemini_key_configured"])
+    assert values["SEARCH_LIMIT"] == 7 and values["CHUNK_MAX_CHARS"] == 1500
+    assert body["gemini_key_configured"] is True
+    assert not any(k in values for k in ("GOOGLE_API_KEY", "ADMIN_TOKEN", "QDRANT_API_KEY", "GEMINI_BASE_URL"))

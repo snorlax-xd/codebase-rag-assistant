@@ -124,6 +124,16 @@ export async function getIndexStatus(repoName: string): Promise<IndexStatus> {
   return res.json() as Promise<IndexStatus>;
 }
 
+export type ConfigEntry = { group: string; label: string; env: string; value: string | number | boolean };
+export type EffectiveConfig = { gemini_key_configured: boolean; settings: ConfigEntry[] };
+
+/** The backend's settings in effect, without secrets (decision D3). */
+export async function getConfig(): Promise<EffectiveConfig> {
+  const res = await fetch(`${BASE_URL}/config`, { cache: "no-store" });
+  if (!res.ok) throw await errorFromResponse(res);
+  return res.json() as Promise<EffectiveConfig>;
+}
+
 /** Backend readiness (CM-045): never calls Gemini, safe to poll. */
 export async function getHealth(): Promise<Health> {
   const res = await fetch(`${BASE_URL}/health`, { cache: "no-store" });

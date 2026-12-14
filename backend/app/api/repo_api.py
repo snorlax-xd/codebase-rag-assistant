@@ -319,6 +319,47 @@ def health():
     }
 
 
+# Effective, non-secret settings for the read-only Settings page (decision D3, CM-056).
+# An explicit allow-list: API keys, tokens and URLs are never listed.
+_PUBLIC_SETTINGS = (
+    ("Models", "Chat model", "GEMINI_GENERATION_MODEL", "generation_model"),
+    ("Models", "Embedding model", "GEMINI_EMBEDDING_MODEL", "embedding_model"),
+    ("Retrieval", "Pieces per question", "SEARCH_LIMIT", "search_limit"),
+    ("Retrieval", "Minimum score (0 = off)", "SEARCH_SCORE_THRESHOLD", "search_score_threshold"),
+    ("Retrieval", "Context budget (characters)", "MAX_CONTEXT_CHARS", "max_context_chars"),
+    ("Indexing", "Piece size (characters)", "CHUNK_MAX_CHARS", "chunk_max_chars"),
+    ("Indexing", "Overlap between windows (lines)", "CHUNK_OVERLAP_LINES", "chunk_overlap_lines"),
+    ("Indexing", "Embeddings per request", "EMBEDDING_BATCH_SIZE", "embedding_batch_size"),
+    ("Indexing", "Pause between embedding requests (s)", "EMBEDDING_RATE_LIMIT_SECONDS", "embedding_rate_limit_seconds"),
+    ("Indexing", "Vector collection", "QDRANT_COLLECTION", "qdrant_collection"),
+    ("Time limits", "Answer deadline (s)", "ASK_DEADLINE_SECONDS", "ask_deadline_seconds"),
+    ("Time limits", "Generation request timeout (s)", "GENERATION_TIMEOUT_SECONDS", "generation_timeout_seconds"),
+    ("Time limits", "Embedding deadline (s)", "EMBEDDING_DEADLINE_SECONDS", "embedding_deadline_seconds"),
+    ("Time limits", "Clone timeout (s)", "GIT_CLONE_TIMEOUT_SECONDS", "clone_timeout_seconds"),
+    ("Repository limits", "Files per repository", "MAX_SCAN_FILES", "max_scan_files"),
+    ("Repository limits", "Repository size (bytes)", "MAX_REPO_BYTES", "max_repo_bytes"),
+    ("Repository limits", "File size (bytes)", "MAX_TEXT_FILE_BYTES", "max_text_file_bytes"),
+    ("Repository limits", "Folder depth", "MAX_SCAN_DEPTH", "max_scan_depth"),
+    ("Request limits", "Questions per minute", "ASK_PER_MINUTE", "ask_per_minute"),
+    ("Request limits", "Searches per minute", "SEARCH_PER_MINUTE", "search_per_minute"),
+    ("Request limits", "Clones per minute", "CLONE_PER_MINUTE", "clone_per_minute"),
+)
+
+
+@router.get("/config")
+def effective_config():
+    """Settings in effect, read-only (decision D3). Change them with the environment
+    variable shown and restart the backend; no secret is ever returned."""
+    settings = get_settings()
+    return {
+        "gemini_key_configured": bool(settings.google_api_key),
+        "settings": [
+            {"group": group, "label": label, "env": env, "value": getattr(settings, attr)}
+            for group, label, env, attr in _PUBLIC_SETTINGS
+        ],
+    }
+
+
 @router.get("/collection-info")
 def collection_info():
     try:

@@ -1,7 +1,10 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { motion } from "framer-motion";
+
+import { PREFERENCES_EVENT, readPreferences, type Preferences } from "@/lib/preferences";
 
 // Monaco is bundled from the npm package instead of being fetched at runtime from
 // cdn.jsdelivr.net (the @monaco-editor/loader default): no third-party script on the app
@@ -47,14 +50,30 @@ type CodeEditorProps = {
   language?: string;
   path?: string;
   readOnly?: boolean;
+  /** Line number of the first line shown (a retrieved piece starts mid-file). */
+  firstLine?: number;
 };
+
+/** Editor font size from the Settings preference (decision D3), live across pages. */
+function useEditorFontSize(): number {
+  const [size, setSize] = useState(13);
+  useEffect(() => {
+    queueMicrotask(() => setSize(readPreferences().editorFontSize));
+    const onChange = (e: Event) => setSize((e as CustomEvent<Preferences>).detail.editorFontSize);
+    window.addEventListener(PREFERENCES_EVENT, onChange);
+    return () => window.removeEventListener(PREFERENCES_EVENT, onChange);
+  }, []);
+  return size;
+}
 
 export default function CodeEditor({
   value,
   language = "typescript",
   path,
   readOnly = true,
+  firstLine = 1,
 }: CodeEditorProps) {
+  const fontSize = useEditorFontSize();
   return (
     <MonacoEditor
       height="100%"
@@ -65,8 +84,9 @@ export default function CodeEditor({
       options={{
         readOnly,
         minimap: { enabled: false },
-        fontSize: 13,
-        lineHeight: 22,
+        fontSize,
+        lineHeight: Math.round(fontSize * 1.7),
+        lineNumbers: firstLine > 1 ? (n: number) => String(n + firstLine - 1) : "on",
         fontFamily: "var(--font-geist-mono), ui-monospace, monospace",
         scrollBeyondLastLine: false,
         padding: { top: 16, bottom: 16 },
